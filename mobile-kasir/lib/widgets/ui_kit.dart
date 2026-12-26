@@ -101,6 +101,13 @@ class StatusPill extends StatelessWidget {
         borderColor: AppColors.purpleBorder,
       )._withLabel(label);
 
+  factory StatusPill.neutral(String label) => StatusPill(
+        label: label,
+        textColor: AppColors.slate700,
+        bgColor: AppColors.borderLight,
+        borderColor: AppColors.border,
+      );
+
   StatusPill _withLabel(String l) => StatusPill(
         label: l,
         textColor: textColor,

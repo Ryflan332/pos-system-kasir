@@ -10,6 +10,7 @@ import expenseRoutes from './routes/expenses';
 import reportRoutes from './routes/reports';
 import userRoutes from './routes/users';
 import printerRoutes from './routes/printers';
+import categoryRoutes from './routes/categories';
 
 const app = express();
 
@@ -30,5 +31,6 @@ app.use('/api/expenses', expenseRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/printers', printerRoutes);
+app.use('/api/categories', categoryRoutes);
 
 export default app;

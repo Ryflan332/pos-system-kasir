@@ -270,9 +270,53 @@ class _POSScreenState extends State<POSScreen> {
       return matchesSearch && matchesCat;
     }).toList();
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-      children: [
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isTablet = constraints.maxWidth >= 700;
+        final gridCols = constraints.maxWidth >= 1080
+            ? 4
+            : (isTablet ? 3 : 2);
+
+        if (isTablet) {
+          final cartWidth = constraints.maxWidth >= 1080 ? 410.0 : 340.0;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left Pane: Products
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 14, 24),
+                  children: _buildProductPaneChildren(filtered, gridCols),
+                ),
+              ),
+              const VerticalDivider(width: 1, thickness: 1, color: AppColors.border),
+              // Right Pane: Cart & Input
+              SizedBox(
+                width: cartWidth,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 16, 24),
+                  child: _buildCartCard(),
+                ),
+              ),
+            ],
+          );
+        }
+
+        // Phone Layout: vertical stack
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+          children: [
+            ..._buildProductPaneChildren(filtered, gridCols),
+            const SizedBox(height: 16),
+            _buildCartCard(),
+          ],
+        );
+      },
+    );
+  }
+
+  List<Widget> _buildProductPaneChildren(List<dynamic> filtered, int gridCols) {
+    return [
         // Header
         Row(
           children: [
@@ -456,8 +500,8 @@ class _POSScreenState extends State<POSScreen> {
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: gridCols,
               crossAxisSpacing: 10,
               mainAxisSpacing: 10,
               childAspectRatio: 1.15,
@@ -533,10 +577,11 @@ class _POSScreenState extends State<POSScreen> {
               );
             },
           ),
-        const SizedBox(height: 16),
+    ];
+  }
 
-        // Keranjang Card
-        AppCard(
+  Widget _buildCartCard() {
+    return AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -831,9 +876,7 @@ class _POSScreenState extends State<POSScreen> {
               ),
             ],
           ),
-        ),
-      ],
-    );
+        );
   }
 
   Widget _arrowCircle(IconData icon, VoidCallback onTap) {

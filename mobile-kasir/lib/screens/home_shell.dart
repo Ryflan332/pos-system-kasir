@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import 'admin/admin_categories_screen.dart';
+import 'admin/admin_dashboard_screen.dart';
+import 'admin/admin_products_screen.dart';
+import 'admin/admin_reports_screen.dart';
+import 'admin/admin_users_screen.dart';
 import 'bluetooth_printer_screen.dart';
 import 'dashboard_screen.dart';
 import 'expenses_screen.dart';
@@ -21,6 +26,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  bool _adminPosMode = false;
 
   void _switchTab(int index) {
     setState(() => _index = index);
@@ -57,72 +63,190 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  Widget _buildResponsiveScaffold({
+    required int currentIndex,
+    required List<Widget> pages,
+    required List<_NavItem> items,
+    bool centerConstrained = true,
+    int? fullWidthTabIndex,
+    PreferredSizeWidget? appBar,
+    Widget? fab,
+  }) {
+    final safeIdx = currentIndex.clamp(0, pages.length - 1);
+    final isFullWidth = fullWidthTabIndex != null && safeIdx == fullWidthTabIndex;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isTablet = constraints.maxWidth >= 720;
+        final isDesktop = constraints.maxWidth >= 1080;
+
+        Widget bodyContent = pages[safeIdx];
+        if (centerConstrained && !isFullWidth && constraints.maxWidth >= 900) {
+          bodyContent = Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: bodyContent,
+            ),
+          );
+        }
+
+        if (isTablet) {
+          return Scaffold(
+            backgroundColor: AppColors.bg,
+            appBar: appBar,
+            floatingActionButton: fab,
+            body: SafeArea(
+              child: Row(
+                children: [
+                  NavigationRail(
+                    selectedIndex: safeIdx,
+                    onDestinationSelected: _switchTab,
+                    extended: isDesktop,
+                    backgroundColor: Colors.white,
+                    indicatorColor: AppColors.borderLight,
+                    selectedIconTheme: const IconThemeData(color: AppColors.ink),
+                    unselectedIconTheme: const IconThemeData(color: AppColors.muted),
+                    selectedLabelTextStyle: const TextStyle(
+                      color: AppColors.ink,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                    unselectedLabelTextStyle: const TextStyle(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 12.5,
+                    ),
+                    leading: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AppColors.ink,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(Icons.storefront, color: Colors.white, size: 20),
+                      ),
+                    ),
+                    destinations: items
+                        .map((item) => NavigationRailDestination(
+                              icon: Icon(item.icon),
+                              selectedIcon: Icon(item.activeIcon),
+                              label: Text(item.label),
+                            ))
+                        .toList(),
+                  ),
+                  const VerticalDivider(width: 1, thickness: 1, color: AppColors.border),
+                  Expanded(child: bodyContent),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return Scaffold(
+          backgroundColor: AppColors.bg,
+          appBar: appBar,
+          floatingActionButton: fab,
+          body: SafeArea(child: bodyContent),
+          bottomNavigationBar: _BottomNav(
+            currentIndex: safeIdx,
+            onTap: _switchTab,
+            items: items,
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final role = (widget.user['role'] ?? 'kasir').toString();
 
     if (role == 'petugas') {
-      final pages = [
-        const ExpensesScreen(),
-        const MyShiftReportScreen(),
-      ];
-      return Scaffold(
-        backgroundColor: AppColors.bg,
+      return _buildResponsiveScaffold(
+        currentIndex: _index,
         appBar: AppBar(
           title: Text(_index == 0 ? 'Pengeluaran' : 'Shift Saya'),
           actions: [
             IconButton(icon: const Icon(Icons.logout), onPressed: _logout),
           ],
         ),
-        body: pages[_index],
-        bottomNavigationBar: _BottomNav(
-          currentIndex: _index,
-          onTap: _switchTab,
-          items: const [
-            _NavItem('Expenses', Icons.receipt_long_outlined, Icons.receipt_long),
-            _NavItem('Shift Saya', Icons.assignment_ind_outlined, Icons.assignment_ind),
-          ],
-        ),
+        pages: const [
+          ExpensesScreen(),
+          MyShiftReportScreen(),
+        ],
+        items: const [
+          _NavItem('Expenses', Icons.receipt_long_outlined, Icons.receipt_long),
+          _NavItem('Shift Saya', Icons.assignment_ind_outlined, Icons.assignment_ind),
+        ],
       );
     }
 
-    // Kasir & Admin share the 5-tab StarPos bottom navigation
-    final pages = <Widget>[
-      DashboardScreen(
-        user: widget.user,
-        onSwitchTab: _switchTab,
-        onOpenShift: _openShiftStatus,
-        onOpenExpenses: _openExpenses,
-        onLogout: _logout,
-      ),
-      POSScreen(
-        onSuccessToPending: () => _switchTab(2),
-      ),
-      HoldOrderScreen(
-        onNewTransaction: () => _switchTab(1),
-      ),
-      const ReportScreen(),
-      const BluetoothPrinterScreen(),
-    ];
-
-    final safeIndex = _index >= pages.length ? 0 : _index;
-
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: pages[safeIndex],
-      ),
-      bottomNavigationBar: _BottomNav(
-        currentIndex: safeIndex,
-        onTap: _switchTab,
+    if (role == 'admin' && !_adminPosMode) {
+      return _buildResponsiveScaffold(
+        currentIndex: _index,
+        pages: [
+          AdminDashboardScreen(
+            user: widget.user,
+            onSwitchTab: _switchTab,
+            onOpenShift: _openShiftStatus,
+            onOpenPosMode: () => setState(() {
+              _adminPosMode = true;
+              _index = 0;
+            }),
+            onLogout: _logout,
+          ),
+          AdminCategoriesScreen(onBack: () => _switchTab(0)),
+          const AdminProductsScreen(),
+          const AdminUsersScreen(),
+          const AdminReportsScreen(),
+        ],
         items: const [
           _NavItem('Dashboard', Icons.grid_view_outlined, Icons.grid_view_rounded),
-          _NavItem('Kasir', Icons.point_of_sale_outlined, Icons.point_of_sale_rounded),
-          _NavItem('Pending', Icons.assignment_outlined, Icons.assignment_rounded),
-          _NavItem('Laporan', Icons.analytics_outlined, Icons.analytics_rounded),
-          _NavItem('Printer', Icons.print_outlined, Icons.print_rounded),
+          _NavItem('Categories', Icons.layers_outlined, Icons.layers),
+          _NavItem('Produk', Icons.apps_outlined, Icons.apps),
+          _NavItem('Users', Icons.person_outline, Icons.person),
+          _NavItem('Reports', Icons.show_chart, Icons.trending_up),
         ],
-      ),
+      );
+    }
+
+    return _buildResponsiveScaffold(
+      currentIndex: _index,
+      fullWidthTabIndex: 1, // POS tab uses full width on tablet for split-pane left/right
+      fab: (role == 'admin' && _adminPosMode)
+          ? FloatingActionButton.small(
+              onPressed: () => setState(() {
+                _adminPosMode = false;
+                _index = 0;
+              }),
+              tooltip: 'Kembali ke Admin UI',
+              child: const Icon(Icons.admin_panel_settings),
+            )
+          : null,
+      pages: [
+        DashboardScreen(
+          user: widget.user,
+          onSwitchTab: _switchTab,
+          onOpenShift: _openShiftStatus,
+          onOpenExpenses: _openExpenses,
+          onLogout: _logout,
+        ),
+        POSScreen(
+          onSuccessToPending: () => _switchTab(2),
+        ),
+        const HoldOrderScreen(),
+        const ReportScreen(),
+        const BluetoothPrinterScreen(),
+      ],
+      items: const [
+        _NavItem('Dashboard', Icons.grid_view_outlined, Icons.grid_view_rounded),
+        _NavItem('POS', Icons.shopping_cart_outlined, Icons.shopping_cart),
+        _NavItem('Pending', Icons.schedule_outlined, Icons.schedule),
+        _NavItem('Laporan', Icons.bar_chart_outlined, Icons.bar_chart),
+        _NavItem('Printer', Icons.print_outlined, Icons.print),
+      ],
     );
   }
 }
@@ -154,32 +278,43 @@ class _BottomNav extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(
-          height: 62,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           child: Row(
             children: [
               for (int i = 0; i < items.length; i++)
                 Expanded(
                   child: InkWell(
                     onTap: () => onTap(i),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          i == currentIndex ? items[i].activeIcon : items[i].icon,
-                          size: 22,
-                          color: i == currentIndex ? AppColors.purple : AppColors.muted,
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          items[i].label,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: i == currentIndex ? FontWeight.w700 : FontWeight.w500,
-                            color: i == currentIndex ? AppColors.purple : AppColors.muted,
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      decoration: BoxDecoration(
+                        color: i == currentIndex ? AppColors.borderLight : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            i == currentIndex ? items[i].activeIcon : items[i].icon,
+                            size: 21,
+                            color: i == currentIndex ? AppColors.ink : AppColors.muted,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 3),
+                          Text(
+                            items[i].label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight:
+                                  i == currentIndex ? FontWeight.w700 : FontWeight.w500,
+                              color: i == currentIndex ? AppColors.ink : AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

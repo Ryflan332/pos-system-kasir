@@ -273,4 +273,208 @@ router.get('/my-shift', requireRole('petugas', 'kasir', 'admin'), async (req: Au
   }
 });
 
+// Admin Dashboard KPIs + 30-day, 12-month, 5-year revenue charts
+router.get('/admin-dashboard', requireRole('admin'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const [prodRes, pendingRes, todayRes, dailyRes, monthlyRes, yearlyRes] = await Promise.all([
+      query<{ count: string }>('SELECT COUNT(*) FROM products WHERE is_active = TRUE'),
+      query<{ count: string }>(`SELECT COUNT(*) FROM transactions WHERE status = 'pending'`),
+      query<{ total: string }>(
+        `SELECT COALESCE(SUM(total_amount - COALESCE(refunded_amount, 0)), 0) AS total
+         FROM transactions
+         WHERE status = 'completed' AND payment_status = 'paid'
+           AND created_at >= DATE_TRUNC('day', NOW())`
+      ),
+      query<{ day: string; total: string }>(
+        `SELECT TO_CHAR(d::date, 'YYYY-MM-DD') AS day,
+                COALESCE(SUM(t.total_amount - COALESCE(t.refunded_amount, 0)), 0) AS total
+         FROM generate_series(CURRENT_DATE - INTERVAL '29 days', CURRENT_DATE, INTERVAL '1 day') d
+         LEFT JOIN transactions t
+           ON DATE(t.created_at) = d::date
+          AND t.status = 'completed'
+          AND t.payment_status = 'paid'
+         GROUP BY d::date
+         ORDER BY d::date ASC`
+      ),
+      query<{ month: string; total: string }>(
+        `SELECT TO_CHAR(m::date, 'YYYY-MM') AS month,
+                COALESCE(SUM(t.total_amount - COALESCE(t.refunded_amount, 0)), 0) AS total
+         FROM generate_series(DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '11 months', DATE_TRUNC('month', CURRENT_DATE), INTERVAL '1 month') m
+         LEFT JOIN transactions t
+           ON DATE_TRUNC('month', t.created_at) = m::date
+          AND t.status = 'completed'
+          AND t.payment_status = 'paid'
+         GROUP BY m::date
+         ORDER BY m::date ASC`
+      ),
+      query<{ year: string; total: string }>(
+        `SELECT EXTRACT(YEAR FROM y)::int::text AS year,
+                COALESCE(SUM(t.total_amount - COALESCE(t.refunded_amount, 0)), 0) AS total
+         FROM generate_series(DATE_TRUNC('year', CURRENT_DATE) - INTERVAL '4 years', DATE_TRUNC('year', CURRENT_DATE), INTERVAL '1 year') y
+         LEFT JOIN transactions t
+           ON DATE_TRUNC('year', t.created_at) = y::date
+          AND t.status = 'completed'
+          AND t.payment_status = 'paid'
+         GROUP BY y::date
+         ORDER BY y::date ASC`
+      ),
+    ]);
+
+    res.json({
+      productCount: Number(prodRes.rows[0].count),
+      pendingOrders: Number(pendingRes.rows[0].count),
+      salesToday: Number(todayRes.rows[0].total),
+      dailySeries: dailyRes.rows.map((r) => ({ label: r.day, value: Number(r.total) })),
+      monthlySeries: monthlyRes.rows.map((r) => ({ label: r.month, value: Number(r.total) })),
+      yearlySeries: yearlyRes.rows.map((r) => ({ label: r.year, value: Number(r.total) })),
+    });
+  } catch (err) {
+    console.error('Admin dashboard error:', err);
+    res.status(500).json({ error: 'Gagal memuat Admin Dashboard' });
+  }
+});
+
+// Admin Detailed Report (Daily + Monthly)
+router.get('/admin-summary', requireRole('admin'), async (req: AuthRequest, res: Response) => {
+  try {
+    const date = (req.query.date as string) || new Date().toISOString().slice(0, 10);
+    const month = (req.query.month as string) || date.slice(0, 7);
+
+    const [prodRes, pendingRes, dailySalesRes, dailyExpRes, monthlySalesRes, monthlyCogsRes, monthlyExpRes] =
+      await Promise.all([
+        query<{ count: string }>('SELECT COUNT(*) FROM products WHERE is_active = TRUE'),
+        query<{ count: string }>(`SELECT COUNT(*) FROM transactions WHERE status = 'pending'`),
+        query<{ gross: string; cogs: string }>(
+          `SELECT
+             COALESCE(SUM(td.qty * td.price_at_transaction), 0) AS gross,
+             COALESCE(SUM(td.qty * td.production_cost_at_transaction), 0) AS cogs
+           FROM transaction_details td
+           JOIN transactions t ON t.id = td.transaction_id
+           WHERE t.status = 'completed' AND t.payment_status = 'paid'
+             AND DATE(t.created_at) = $1::date`,
+          [date]
+        ),
+        query<{ total: string }>(
+          `SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE DATE(created_at) = $1::date`,
+          [date]
+        ),
+        query<{ gross: string; refunds: string }>(
+          `SELECT
+             COALESCE(SUM(total_amount), 0) AS gross,
+             COALESCE(SUM(COALESCE(refunded_amount, 0)), 0) AS refunds
+           FROM transactions
+           WHERE status = 'completed' AND payment_status = 'paid'
+             AND TO_CHAR(created_at, 'YYYY-MM') = $1`,
+          [month]
+        ),
+        query<{ cogs: string }>(
+          `SELECT COALESCE(SUM(td.qty * td.production_cost_at_transaction), 0) AS cogs
+           FROM transaction_details td
+           JOIN transactions t ON t.id = td.transaction_id
+           WHERE t.status = 'completed' AND t.payment_status = 'paid'
+             AND TO_CHAR(t.created_at, 'YYYY-MM') = $1`,
+          [month]
+        ),
+        query<{ total: string }>(
+          `SELECT COALESCE(SUM(amount), 0) AS total
+           FROM expenses
+           WHERE TO_CHAR(created_at, 'YYYY-MM') = $1`,
+          [month]
+        ),
+      ]);
+
+    const dGross = Number(dailySalesRes.rows[0].gross);
+    const dCogs = Number(dailySalesRes.rows[0].cogs);
+    const dExp = Number(dailyExpRes.rows[0].total);
+    const dNet = dGross - dCogs - dExp;
+
+    const mGross = Number(monthlySalesRes.rows[0].gross);
+    const mRefunds = Number(monthlySalesRes.rows[0].refunds);
+    const mNetSales = mGross - mRefunds;
+    const mCogs = Number(monthlyCogsRes.rows[0].cogs);
+    const mExp = Number(monthlyExpRes.rows[0].total);
+    const mNet = mNetSales - mCogs - mExp;
+
+    res.json({
+      date,
+      month,
+      productCount: Number(prodRes.rows[0].count),
+      pendingOrders: Number(pendingRes.rows[0].count),
+      daily: {
+        grossRevenue: dGross,
+        netRevenue: dNet,
+        cogs: dCogs,
+        expenses: dExp,
+      },
+      monthly: {
+        grossRevenue: mGross,
+        netRevenue: mNet,
+        refunds: mRefunds,
+        netSales: mNetSales,
+      },
+    });
+  } catch (err) {
+    console.error('Admin summary error:', err);
+    res.status(500).json({ error: 'Gagal memuat Laporan Admin' });
+  }
+});
+
+// Monthly Net Revenue Chart
+router.get('/monthly-net', requireRole('admin'), async (req: AuthRequest, res: Response) => {
+  try {
+    const months = Math.min(24, Math.max(3, Number(req.query.months) || 12));
+    const result = await query<{ month: string; gross: string; cogs: string; exp: string }>(
+      `WITH m_series AS (
+         SELECT generate_series(
+           DATE_TRUNC('month', CURRENT_DATE) - ($1::int - 1) * INTERVAL '1 month',
+           DATE_TRUNC('month', CURRENT_DATE),
+           INTERVAL '1 month'
+         )::date AS m
+       ),
+       sales AS (
+         SELECT DATE_TRUNC('month', t.created_at)::date AS m,
+                COALESCE(SUM(t.total_amount - COALESCE(t.refunded_amount, 0)), 0) AS gross
+         FROM transactions t
+         WHERE t.status = 'completed' AND t.payment_status = 'paid'
+         GROUP BY 1
+       ),
+       cogs AS (
+         SELECT DATE_TRUNC('month', t.created_at)::date AS m,
+                COALESCE(SUM(td.qty * td.production_cost_at_transaction), 0) AS cogs
+         FROM transaction_details td
+         JOIN transactions t ON t.id = td.transaction_id
+         WHERE t.status = 'completed' AND t.payment_status = 'paid'
+         GROUP BY 1
+       ),
+       exp AS (
+         SELECT DATE_TRUNC('month', e.created_at)::date AS m,
+                COALESCE(SUM(e.amount), 0) AS exp
+         FROM expenses e
+         GROUP BY 1
+       )
+       SELECT TO_CHAR(ms.m, 'YYYY-MM') AS month,
+              COALESCE(s.gross, 0) AS gross,
+              COALESCE(c.cogs, 0) AS cogs,
+              COALESCE(x.exp, 0) AS exp
+       FROM m_series ms
+       LEFT JOIN sales s ON s.m = ms.m
+       LEFT JOIN cogs c ON c.m = ms.m
+       LEFT JOIN exp x ON x.m = ms.m
+       ORDER BY ms.m ASC`,
+      [months]
+    );
+
+    res.json({
+      months,
+      series: result.rows.map((r) => ({
+        label: r.month,
+        value: Number(r.gross) - Number(r.cogs) - Number(r.exp),
+      })),
+    });
+  } catch (err) {
+    console.error('Monthly net chart error:', err);
+    res.status(500).json({ error: 'Gagal memuat grafik pendapatan bulanan' });
+  }
+});
+
 export default router;
