@@ -22,7 +22,7 @@ function buildDateFilter(range: string, startDate?: string, endDate?: string): {
   return { clause: `>= DATE_TRUNC('day', NOW())`, params: [] };
 }
 
-// Dashboard (Admin & Kasir)
+// Dashboard (Admin & Kasir) — strictly isolated to the active open shift
 router.get('/dashboard', requireRole('admin', 'kasir'), async (_req: AuthRequest, res: Response) => {
   try {
     const activeShiftRes = await query(
@@ -33,7 +33,29 @@ router.get('/dashboard', requireRole('admin', 'kasir'), async (_req: AuthRequest
        LIMIT 1`
     );
 
-    const salesTodayRes = await query<{
+    const activeShift = activeShiftRes.rows[0] || null;
+    if (!activeShift) {
+      res.json({
+        activeShift: null,
+        salesToday: 0,
+        expensesToday: 0,
+        profitToday: 0,
+        totalTransactionsToday: 0,
+        totalDineIn: 0,
+        totalTakeAway: 0,
+        totalCash: 0,
+        totalQris: 0,
+        cashRefund: 0,
+        qrisRefund: 0,
+        totalRefund: 0,
+        topProducts: [],
+      });
+      return;
+    }
+
+    const shiftId = activeShift.id;
+
+    const salesShiftRes = await query<{
       total_sales: string;
       total_transactions: string;
       total_dine_in: string;
@@ -49,27 +71,30 @@ router.get('/dashboard', requireRole('admin', 'kasir'), async (_req: AuthRequest
          COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_amount ELSE 0 END), 0) AS total_cash,
          COALESCE(SUM(CASE WHEN payment_method = 'qris' THEN total_amount ELSE 0 END), 0) AS total_qris
        FROM transactions
-       WHERE status = 'completed'
-         AND payment_status = 'paid'
-         AND created_at >= DATE_TRUNC('day', NOW())`
+       WHERE shift_id = $1
+         AND status = 'completed'
+         AND payment_status = 'paid'`,
+      [shiftId]
     );
 
-    const cogsTodayRes = await query<{ total_cost: string }>(
+    const cogsShiftRes = await query<{ total_cost: string }>(
       `SELECT COALESCE(SUM(td.qty * td.production_cost_at_transaction), 0) AS total_cost
        FROM transaction_details td
        JOIN transactions t ON t.id = td.transaction_id
-       WHERE t.status = 'completed'
-         AND t.payment_status = 'paid'
-         AND t.created_at >= DATE_TRUNC('day', NOW())`
+       WHERE t.shift_id = $1
+         AND t.status = 'completed'
+         AND t.payment_status = 'paid'`,
+      [shiftId]
     );
 
-    const expensesTodayRes = await query<{ total_expenses: string }>(
+    const expensesShiftRes = await query<{ total_expenses: string }>(
       `SELECT COALESCE(SUM(amount), 0) AS total_expenses
        FROM expenses
-       WHERE created_at >= DATE_TRUNC('day', NOW())`
+       WHERE shift_id = $1`,
+      [shiftId]
     );
 
-    const refundsTodayRes = await query<{
+    const refundsShiftRes = await query<{
       cash_refund: string;
       qris_refund: string;
     }>(
@@ -77,7 +102,8 @@ router.get('/dashboard', requireRole('admin', 'kasir'), async (_req: AuthRequest
          COALESCE(SUM(CASE WHEN method = 'cash' THEN total_amount ELSE 0 END), 0) AS cash_refund,
          COALESCE(SUM(CASE WHEN method = 'qris' THEN total_amount ELSE 0 END), 0) AS qris_refund
        FROM refunds
-       WHERE created_at >= DATE_TRUNC('day', NOW())`
+       WHERE shift_id = $1`,
+      [shiftId]
     );
 
     const topProductsRes = await query(
@@ -85,25 +111,26 @@ router.get('/dashboard', requireRole('admin', 'kasir'), async (_req: AuthRequest
        FROM transaction_details td
        JOIN transactions t ON t.id = td.transaction_id
        JOIN products p ON p.id = td.product_id
-       WHERE t.status = 'completed'
+       WHERE t.shift_id = $1
+         AND t.status = 'completed'
          AND t.payment_status = 'paid'
-         AND t.created_at >= DATE_TRUNC('day', NOW())
        GROUP BY p.id, p.name
        ORDER BY total_qty DESC
-       LIMIT 5`
+       LIMIT 5`,
+      [shiftId]
     );
 
-    const sales = salesTodayRes.rows[0];
+    const sales = salesShiftRes.rows[0];
     const totalSales = Number(sales.total_sales);
-    const totalCost = Number(cogsTodayRes.rows[0].total_cost);
-    const totalExpenses = Number(expensesTodayRes.rows[0].total_expenses);
-    const cashRefund = Number(refundsTodayRes.rows[0].cash_refund);
-    const qrisRefund = Number(refundsTodayRes.rows[0].qris_refund);
+    const totalCost = Number(cogsShiftRes.rows[0].total_cost);
+    const totalExpenses = Number(expensesShiftRes.rows[0].total_expenses);
+    const cashRefund = Number(refundsShiftRes.rows[0].cash_refund);
+    const qrisRefund = Number(refundsShiftRes.rows[0].qris_refund);
     const totalRefund = cashRefund + qrisRefund;
     const profitToday = totalSales - totalRefund - totalCost - totalExpenses;
 
     res.json({
-      activeShift: activeShiftRes.rows[0] || null,
+      activeShift,
       salesToday: totalSales,
       expensesToday: totalExpenses,
       profitToday,
@@ -123,13 +150,54 @@ router.get('/dashboard', requireRole('admin', 'kasir'), async (_req: AuthRequest
   }
 });
 
-// Sales Report (Admin & Kasir; uses price_at_transaction)
+// Sales Report (Admin & Kasir; supports ?shift_id=ID or ?scope=active_shift)
 router.get('/sales', requireRole('admin', 'kasir'), async (req: AuthRequest, res: Response) => {
   try {
     const range = (req.query.range as string) || 'today';
+    const scope = req.query.scope as string | undefined;
+    let shiftId = req.query.shift_id ? Number(req.query.shift_id) : undefined;
+
+    if (scope === 'active_shift' && !shiftId) {
+      const activeRes = await query<{ id: number }>(
+        `SELECT id FROM shifts WHERE status = 'open' LIMIT 1`
+      );
+      if (activeRes.rows.length === 0) {
+        res.json({
+          range: 'active_shift',
+          shiftId: null,
+          totalTransactions: 0,
+          totalSales: 0,
+          totalRefund: 0,
+          totalProductsSold: 0,
+          totalExpenses: 0,
+          totalDineIn: 0,
+          totalTakeAway: 0,
+          totalCash: 0,
+          totalQris: 0,
+        });
+        return;
+      }
+      shiftId = activeRes.rows[0].id;
+    }
+
     const startDate = req.query.startDate as string | undefined;
     const endDate = req.query.endDate as string | undefined;
-    const { clause, params } = buildDateFilter(range, startDate, endDate);
+    const filter = shiftId
+      ? { clause: '', params: [shiftId] as unknown[], isShift: true }
+      : { ...buildDateFilter(range, startDate, endDate), isShift: false };
+
+    const txWhere = filter.isShift
+      ? `shift_id = $1`
+      : `created_at ${filter.clause}`;
+    const tdWhere = filter.isShift
+      ? `t.shift_id = $1`
+      : `t.created_at ${filter.clause}`;
+    const expWhere = filter.isShift
+      ? `shift_id = $1`
+      : `created_at ${filter.clause}`;
+    const refWhere = filter.isShift
+      ? `shift_id = $1`
+      : `created_at ${filter.clause}`;
 
     const txSummaryRes = await query<{
       total_transactions: string;
@@ -147,35 +215,36 @@ router.get('/sales', requireRole('admin', 'kasir'), async (req: AuthRequest, res
          COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_amount ELSE 0 END), 0) AS total_cash,
          COALESCE(SUM(CASE WHEN payment_method = 'qris' THEN total_amount ELSE 0 END), 0) AS total_qris
        FROM transactions
-       WHERE status = 'completed' AND payment_status = 'paid' AND created_at ${clause}`,
-      params
+       WHERE status = 'completed' AND payment_status = 'paid' AND ${txWhere}`,
+      filter.params
     );
 
     const qtyRes = await query<{ total_products_sold: string }>(
       `SELECT COALESCE(SUM(td.qty), 0) AS total_products_sold
        FROM transaction_details td
        JOIN transactions t ON t.id = td.transaction_id
-       WHERE t.status = 'completed' AND t.payment_status = 'paid' AND t.created_at ${clause}`,
-      params
+       WHERE t.status = 'completed' AND t.payment_status = 'paid' AND ${tdWhere}`,
+      filter.params
     );
 
     const expRes = await query<{ total_expenses: string }>(
       `SELECT COALESCE(SUM(amount), 0) AS total_expenses
        FROM expenses
-       WHERE created_at ${clause}`,
-      params
+       WHERE ${expWhere}`,
+      filter.params
     );
 
     const refRes = await query<{ total_refund: string }>(
       `SELECT COALESCE(SUM(total_amount), 0) AS total_refund
        FROM refunds
-       WHERE created_at ${clause}`,
-      params
+       WHERE ${refWhere}`,
+      filter.params
     );
 
     const row = txSummaryRes.rows[0];
     res.json({
-      range,
+      range: filter.isShift ? `shift:${shiftId}` : range,
+      shiftId: shiftId ?? null,
       totalTransactions: Number(row.total_transactions),
       totalSales: Number(row.total_sales),
       totalRefund: Number(refRes.rows[0].total_refund),

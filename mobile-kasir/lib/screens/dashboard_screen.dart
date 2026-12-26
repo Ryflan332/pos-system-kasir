@@ -40,24 +40,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final results = await Future.wait([
-        ApiService.get('/reports/dashboard'),
-        ApiService.get('/transactions?status=pending').catchError((_) => {'transactions': []}),
-        ApiService.get('/transactions?status=completed').catchError((_) => {'transactions': []}),
-      ]);
-      final dash = results[0] as Map<String, dynamic>;
-      final pendingList = (results[1]['transactions'] as List?) ?? [];
-      final completedList = (results[2]['transactions'] as List?) ?? [];
+      final dash = (await ApiService.get('/reports/dashboard')) as Map<String, dynamic>;
+      final activeShift = dash['activeShift'] as Map<String, dynamic>?;
+      final shiftId = activeShift?['id'];
 
-      // Bucket completed today's transactions into 08:00..16:00 (9 buckets)
+      List<dynamic> pendingList = [];
+      List<dynamic> completedList = [];
+      if (shiftId != null) {
+        final txResults = await Future.wait([
+          ApiService.get('/transactions?status=pending&shift_id=$shiftId')
+              .catchError((_) => {'transactions': []}),
+          ApiService.get('/transactions?status=completed&shift_id=$shiftId')
+              .catchError((_) => {'transactions': []}),
+        ]);
+        pendingList = (txResults[0]['transactions'] as List?) ?? [];
+        completedList = (txResults[1]['transactions'] as List?) ?? [];
+      }
+
+      // Bucket completed active-shift transactions into 08:00..16:00 (9 buckets)
       final buckets = List<double>.filled(9, 0);
-      final now = DateTime.now();
       for (final t in completedList) {
         final created = DateTime.tryParse(t['created_at']?.toString() ?? '')?.toLocal();
-        if (created != null &&
-            created.year == now.year &&
-            created.month == now.month &&
-            created.day == now.day) {
+        if (created != null) {
           final h = created.hour;
           final idx = (h - 8).clamp(0, 8);
           buckets[idx] += num.tryParse(t['total_amount']?.toString() ?? '0')?.toDouble() ?? 0;

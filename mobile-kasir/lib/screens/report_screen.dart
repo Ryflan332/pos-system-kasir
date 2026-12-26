@@ -14,6 +14,8 @@ class ReportScreen extends StatefulWidget {
 }
 
 class _ReportScreenState extends State<ReportScreen> {
+  List<dynamic> _shifts = [];
+  int? _selectedShiftId;
   Map<String, dynamic>? _sales;
   List<dynamic> _topProducts = [];
   List<dynamic> _transactions = [];
@@ -31,13 +33,34 @@ class _ReportScreenState extends State<ReportScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
+      final shiftsRes = await ApiService.get('/shifts').catchError((_) => {'shifts': []});
+      final shifts = (shiftsRes['shifts'] as List?) ?? [];
+
+      int? targetShiftId = _selectedShiftId;
+      if (targetShiftId == null && shifts.isNotEmpty) {
+        final openShift = shifts.cast<Map<String, dynamic>>().firstWhere(
+              (s) => s['status'] == 'open',
+              orElse: () => shifts.first as Map<String, dynamic>,
+            );
+        targetShiftId = openShift['id'] as int?;
+      }
+
+      final salesUrl = targetShiftId != null
+          ? '/reports/sales?shift_id=$targetShiftId'
+          : '/reports/sales?scope=active_shift';
+      final txUrl = targetShiftId != null
+          ? '/transactions?shift_id=$targetShiftId'
+          : '/transactions?shift_id=0';
+
       final results = await Future.wait([
-        ApiService.get('/reports/sales?range=today'),
+        ApiService.get(salesUrl),
         ApiService.get('/reports/dashboard').catchError((_) => {'topProducts': []}),
-        ApiService.get('/transactions').catchError((_) => {'transactions': []}),
+        ApiService.get(txUrl).catchError((_) => {'transactions': []}),
       ]);
       if (!mounted) return;
       setState(() {
+        _shifts = shifts;
+        _selectedShiftId = targetShiftId;
         _sales = results[0] as Map<String, dynamic>;
         _topProducts = (results[1]['topProducts'] as List?) ?? [];
         _transactions = (results[2]['transactions'] as List?) ?? [];
@@ -119,6 +142,31 @@ class _ReportScreenState extends State<ReportScreen> {
             'Rekap produk & detail transaksi',
             style: TextStyle(fontSize: 13, color: AppColors.muted),
           ),
+          if (_shifts.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            DropdownButtonFormField<int>(
+              initialValue: _selectedShiftId,
+              decoration: const InputDecoration(
+                labelText: 'Filter Per Shift',
+                contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              ),
+              items: _shifts.map((s) {
+                final id = s['id'] as int;
+                final status = s['status'] == 'open' ? 'OPEN' : 'CLOSED';
+                final kasir = (s['user_name'] ?? 'Kasir').toString();
+                return DropdownMenuItem<int>(
+                  value: id,
+                  child: Text('Shift #$id • $kasir ($status)'),
+                );
+              }).toList(),
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() => _selectedShiftId = val);
+                  _load();
+                }
+              },
+            ),
+          ],
           const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerLeft,
