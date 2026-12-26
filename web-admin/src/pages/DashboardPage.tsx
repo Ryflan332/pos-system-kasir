@@ -1,29 +1,41 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw, LayoutGrid, Package, TrendingUp, Wallet } from 'lucide-react';
+import {
+  BarChart3,
+  CheckCircle2,
+  Layers,
+  Package,
+  ReceiptText,
+  RefreshCw,
+  Users,
+  X,
+} from 'lucide-react';
 import { api, formatRupiah } from '../lib/api';
+import LineChartCard from '../components/LineChartCard';
 
-interface DashboardData {
-  activeShift: { id: number; user_name: string; opening_balance: string; opened_at: string } | null;
+interface SeriesPoint {
+  label: string;
+  value: number;
+}
+
+interface AdminDashboardData {
+  productCount: number;
+  pendingOrders: number;
   salesToday: number;
-  expensesToday: number;
-  profitToday: number;
-  totalTransactionsToday: number;
-  totalDineIn: number;
-  totalTakeAway: number;
-  totalCash: number;
-  totalQris: number;
-  topProducts: { id: number; name: string; total_qty: number; total_revenue: string }[];
+  dailySeries: SeriesPoint[];
+  monthlySeries: SeriesPoint[];
+  yearlySeries: SeriesPoint[];
 }
 
 export default function DashboardPage() {
-  const [data, setData] = useState<DashboardData | null>(null);
+  const [data, setData] = useState<AdminDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [lastSync, setLastSync] = useState<string>('—');
+  const [lastSync, setLastSync] = useState('—');
+  const [showBanner, setShowBanner] = useState(true);
 
   const fetchDashboard = useCallback(async () => {
     try {
-      const res = await api.get<DashboardData>('/reports/dashboard');
+      const res = await api.get<AdminDashboardData>('/reports/admin-dashboard');
       setData(res.data);
       setLastSync(new Date().toLocaleTimeString('id-ID'));
     } finally {
@@ -40,174 +52,183 @@ export default function DashboardPage() {
   if (loading) return <p className="text-slate-500 text-sm">Memuat dashboard...</p>;
   if (!data) return <p className="text-rose-600 text-sm">Gagal memuat data dashboard.</p>;
 
-  const todayLabel = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const ddmm = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}`;
 
   return (
-    <div className="space-y-6">
-      {/* Header Hero Card (matched to admin/dashboard.blade.php) */}
+    <div className="space-y-5">
+      {/* Hero Header Card (Admin Dashboard.png) */}
       <div className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="p-5 sm:p-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="h-11 w-11 rounded-2xl bg-slate-900 text-white grid place-items-center shadow-sm shrink-0">
-                <LayoutGrid className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl md:text-3xl font-semibold tracking-tight text-slate-900 truncate">
-                  Admin Dashboard
-                </h1>
-                <p className="text-sm text-slate-500 mt-1">
-                  Pendapatan Realtime • Shift • Produk • Laporan
-                </p>
-              </div>
+        <div className="p-5 sm:p-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="h-12 w-12 rounded-2xl bg-slate-900 text-white flex flex-col items-center justify-center shadow-sm shrink-0">
+              <span className="text-sm font-bold leading-none">A</span>
+              <span className="text-[10px] text-slate-300 mt-0.5">{ddmm}</span>
             </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm flex items-center gap-3">
-                <div className="h-9 w-9 rounded-xl bg-slate-900 text-white grid place-items-center text-sm font-semibold">
-                  {data.activeShift ? 'ON' : 'OFF'}
-                </div>
-                <div className="text-sm leading-tight">
-                  <div className="text-xs text-slate-500">Tanggal • Shift</div>
-                  <div className="font-semibold text-slate-900">
-                    {todayLabel} • {data.activeShift ? `#${data.activeShift.id}` : 'Closed'}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={fetchDashboard}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-sm hover:bg-slate-800 transition active:scale-[.99]"
-              >
-                <RefreshCw className="w-4 h-4" />
-                Refresh
-              </button>
+            <div className="min-w-0">
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 truncate">
+                Admin Dashboard
+              </h1>
+              <p className="text-sm text-slate-500 mt-0.5">
+                Pendapatan Realtime • Users • Laporan • Pending Orders
+              </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={fetchDashboard}
+            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-5 py-3 text-sm font-medium text-white shadow-sm hover:bg-slate-800 transition"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Refresh
+          </button>
         </div>
 
-        <div className="px-5 sm:px-6 py-3 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div className="text-xs text-slate-600">
-            <span className="inline-flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              Auto refresh pendapatan: <span className="font-medium">10 detik</span>
-            </span>
-          </div>
-          <div className="text-xs text-slate-500">Last sync: {lastSync}</div>
+        <div className="px-5 sm:px-6 py-3 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+          <span className="inline-flex items-center gap-2 text-slate-600">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+            Auto refresh pendapatan: <strong className="font-medium">10 detik</strong>
+          </span>
+          <span className="text-slate-500">Last sync: {lastSync}</span>
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {showBanner && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 flex items-center justify-between text-sm text-emerald-800">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            Ringkasan kasir &amp; stok produk siap dipantau.
+          </span>
+          <button onClick={() => setShowBanner(false)}>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* 3 KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm overflow-hidden relative">
-          <div className="absolute inset-x-0 top-0 h-1 bg-emerald-600" />
-          <div className="absolute -right-14 -top-14 h-40 w-40 rounded-full bg-emerald-500/10" />
-          <div className="relative flex items-start justify-between gap-3">
+        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-start justify-between">
             <div>
-              <div className="text-xs font-medium text-slate-500">Penjualan Hari Ini (Realtime)</div>
-              <div className="mt-2 text-3xl font-semibold tabular-nums text-slate-900">
-                {formatRupiah(data.salesToday)}
+              <div className="text-xs font-medium text-slate-500">Total Produk</div>
+              <div className="mt-2 text-3xl font-bold tabular-nums text-slate-900">
+                {data.productCount}
               </div>
-              <div className="mt-2 flex items-center gap-2 text-xs text-slate-500">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-emerald-700">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                  {data.totalTransactionsToday} Transaksi
-                </span>
-              </div>
+              <div className="mt-1 text-xs text-slate-500">Jumlah item produk terdaftar</div>
             </div>
-            <div className="h-12 w-12 rounded-2xl border border-slate-200 bg-slate-50 grid place-items-center">
-              <TrendingUp className="w-5 h-5 text-emerald-700" />
+            <div className="h-10 w-10 rounded-xl border border-slate-200 bg-slate-50 grid place-items-center">
+              <Package className="w-5 h-5 text-slate-700" />
             </div>
           </div>
-          <div className="mt-5 pt-4 border-t border-slate-100">
-            <Link to="/reports" className="inline-flex items-center gap-2 text-sm font-medium text-slate-900 hover:underline">
+          <div className="mt-4 pt-3 border-t border-slate-100">
+            <Link to="/products" className="text-sm font-semibold text-slate-900 hover:underline">
+              Kelola Produk →
+            </Link>
+          </div>
+        </div>
+
+        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm overflow-hidden relative">
+          <div className="absolute inset-x-0 top-0 h-1 bg-emerald-600" />
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-xs font-medium text-slate-500">Pendapatan Hari Ini (Realtime)</div>
+              <div className="mt-2 text-3xl font-bold tabular-nums text-slate-900">
+                {formatRupiah(data.salesToday)}
+              </div>
+              <div className="mt-1 text-xs text-slate-500">Akumulasi transaksi lunas hari ini</div>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-xs font-medium border border-emerald-200 bg-emerald-50 text-emerald-700 shrink-0">
+              Auto refresh
+            </span>
+          </div>
+          <div className="mt-4 pt-3 border-t border-slate-100">
+            <Link to="/reports" className="text-sm font-semibold text-emerald-700 hover:underline">
               Lihat Laporan →
             </Link>
           </div>
         </div>
 
-        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm overflow-hidden relative">
-          <div className="absolute inset-x-0 top-0 h-1 bg-slate-900/80" />
-          <div className="absolute -right-14 -top-14 h-40 w-40 rounded-full bg-slate-900/5" />
-          <div className="relative flex items-start justify-between gap-3">
+        <div className="rounded-3xl border border-amber-200 bg-amber-50/40 p-5 shadow-sm overflow-hidden relative">
+          <div className="absolute inset-x-0 top-0 h-1 bg-amber-500" />
+          <div className="flex items-start justify-between">
             <div>
-              <div className="text-xs font-medium text-slate-500">Laba Hari Ini</div>
-              <div className="mt-2 text-3xl font-semibold tabular-nums text-slate-900">
-                {formatRupiah(data.profitToday)}
+              <div className="text-xs font-medium text-slate-600">Pending Orders</div>
+              <div className="mt-2 text-3xl font-bold tabular-nums text-slate-900">
+                {data.pendingOrders}
               </div>
-              <div className="mt-2 text-xs text-slate-500">
-                Cash: {formatRupiah(data.totalCash)} • QRIS: {formatRupiah(data.totalQris)}
-              </div>
+              <div className="mt-1 text-xs text-slate-500">Transaksi belum selesai</div>
             </div>
-            <div className="h-12 w-12 rounded-2xl border border-slate-200 bg-slate-50 grid place-items-center">
-              <Wallet className="w-5 h-5 text-slate-700" />
+            <div className="h-10 w-10 rounded-xl border border-amber-200 bg-white grid place-items-center">
+              <ReceiptText className="w-5 h-5 text-amber-600" />
             </div>
           </div>
-          <div className="mt-5 pt-4 border-t border-slate-100">
-            <Link to="/shifts" className="inline-flex items-center gap-2 text-sm font-medium text-slate-900 hover:underline">
-              Status Shift →
-            </Link>
-          </div>
-        </div>
-
-        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm overflow-hidden relative">
-          <div className="absolute inset-x-0 top-0 h-1 bg-rose-600" />
-          <div className="absolute -right-14 -top-14 h-40 w-40 rounded-full bg-rose-500/10" />
-          <div className="relative flex items-start justify-between gap-3">
-            <div>
-              <div className="text-xs font-medium text-slate-500">Pengeluaran Hari Ini</div>
-              <div className="mt-2 text-3xl font-semibold tabular-nums text-rose-700">
-                {formatRupiah(data.expensesToday)}
-              </div>
-              <div className="mt-2 text-xs text-slate-500">
-                Dine In: {formatRupiah(data.totalDineIn)} • Take Away: {formatRupiah(data.totalTakeAway)}
-              </div>
-            </div>
-            <div className="h-12 w-12 rounded-2xl border border-slate-200 bg-slate-50 grid place-items-center">
-              <Package className="w-5 h-5 text-rose-600" />
-            </div>
-          </div>
-          <div className="mt-5 pt-4 border-t border-slate-100">
-            <Link to="/products" className="inline-flex items-center gap-2 text-sm font-medium text-slate-900 hover:underline">
-              Kelola Produk →
+          <div className="mt-4 pt-3 border-t border-amber-200/60">
+            <Link to="/users" className="text-sm font-semibold text-slate-900 hover:underline">
+              Kelola Users →
             </Link>
           </div>
         </div>
       </div>
 
-      {/* Top Products */}
-      <div className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-base font-semibold text-slate-900">Produk Terlaris Hari Ini</h3>
-          <span className="text-xs text-slate-500">Top 5</span>
+      {/* 3 Revenue Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <LineChartCard
+          title="Pendapatan Harian"
+          badge="30 hari terakhir"
+          points={data.dailySeries.map((p) => ({ label: p.label.slice(8, 10), value: p.value }))}
+          color="#10b981"
+        />
+        <LineChartCard
+          title="Pendapatan Bulanan"
+          badge="12 bulan terakhir"
+          points={data.monthlySeries}
+          color="#0f172a"
+        />
+        <LineChartCard
+          title="Pendapatan Tahunan"
+          badge="5 tahun terakhir"
+          points={data.yearlySeries}
+          color="#059669"
+        />
+      </div>
+
+      {/* Quick Actions */}
+      <div className="space-y-3">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">Quick Actions</h2>
+          <p className="text-xs text-slate-500">Shortcut ke menu admin</p>
         </div>
-        {data.topProducts.length === 0 ? (
-          <p className="p-6 text-sm text-slate-500">Belum ada transaksi selesai hari ini.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="px-6 py-3 text-left font-medium">Nama Produk</th>
-                  <th className="px-6 py-3 text-right font-medium">Qty Terjual</th>
-                  <th className="px-6 py-3 text-right font-medium">Total Pendapatan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {data.topProducts.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50/60">
-                    <td className="px-6 py-3 font-medium text-slate-900">{p.name}</td>
-                    <td className="px-6 py-3 text-right tabular-nums">{p.total_qty}</td>
-                    <td className="px-6 py-3 text-right font-semibold tabular-nums text-slate-900">
-                      {formatRupiah(p.total_revenue)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <Link to="/products" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-slate-300 transition">
+            <div className="h-9 w-9 rounded-xl border border-slate-200 bg-slate-50 grid place-items-center mb-3">
+              <Package className="w-4 h-4 text-slate-800" />
+            </div>
+            <div className="font-bold text-sm text-slate-900">Manage Products</div>
+            <div className="text-xs text-slate-500">CRUD Produk</div>
+          </Link>
+          <Link to="/users" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-slate-300 transition">
+            <div className="h-9 w-9 rounded-xl border border-slate-200 bg-slate-50 grid place-items-center mb-3">
+              <Users className="w-4 h-4 text-slate-800" />
+            </div>
+            <div className="font-bold text-sm text-slate-900">Manage Users</div>
+            <div className="text-xs text-slate-500">CRUD User &amp; Role</div>
+          </Link>
+          <Link to="/categories" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-slate-300 transition">
+            <div className="h-9 w-9 rounded-xl border border-slate-200 bg-slate-50 grid place-items-center mb-3">
+              <Layers className="w-4 h-4 text-slate-800" />
+            </div>
+            <div className="font-bold text-sm text-slate-900">Manage Categories</div>
+            <div className="text-xs text-slate-500">CRUD Kategori</div>
+          </Link>
+          <Link to="/reports" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-slate-300 transition">
+            <div className="h-9 w-9 rounded-xl border border-emerald-200 bg-emerald-50 grid place-items-center mb-3">
+              <BarChart3 className="w-4 h-4 text-emerald-700" />
+            </div>
+            <div className="font-bold text-sm text-slate-900">Reports</div>
+            <div className="text-xs text-slate-500">Stat + Profit/Loss</div>
+          </Link>
+        </div>
       </div>
     </div>
   );

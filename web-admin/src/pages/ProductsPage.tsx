@@ -1,200 +1,336 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Power } from 'lucide-react';
+import { Edit3, Plus, Search, Trash2 } from 'lucide-react';
 import { api, formatRupiah } from '../lib/api';
 
 interface Product {
   id: number;
   name: string;
+  category_id: number | null;
+  category_name: string | null;
+  track_stock: 'inherit' | 'on' | 'off';
+  sku: string | null;
+  barcode: string | null;
   production_cost: string;
   selling_price: string;
   stock: number | null;
+  min_stock: number;
   is_active: boolean;
+}
+
+interface Category {
+  id: number;
+  name: string;
+  default_track_stock: boolean;
 }
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
-  const [showForm, setShowForm] = useState(false);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [search, setSearch] = useState('');
+  const [showForm, setShowForm] = useState(true);
   const [editing, setEditing] = useState<Product | null>(null);
-  const [name, setName] = useState('');
-  const [productionCost, setProductionCost] = useState('');
-  const [sellingPrice, setSellingPrice] = useState('');
-  const [stock, setStock] = useState('');
 
-  const loadProducts = async () => {
-    const res = await api.get<{ products: Product[] }>('/products?includeInactive=true');
-    setProducts(res.data.products);
+  const [categoryId, setCategoryId] = useState('');
+  const [trackStock, setTrackStock] = useState<'inherit' | 'on' | 'off'>('inherit');
+  const [sku, setSku] = useState('');
+  const [barcode, setBarcode] = useState('');
+  const [name, setName] = useState('');
+  const [productionCost, setProductionCost] = useState('0');
+  const [sellingPrice, setSellingPrice] = useState('0');
+  const [stock, setStock] = useState('0');
+  const [minStock, setMinStock] = useState('5');
+
+  const loadData = async (q = search) => {
+    const pUrl = q.trim()
+      ? `/products?includeInactive=true&q=${encodeURIComponent(q.trim())}`
+      : '/products?includeInactive=true';
+    const [pRes, cRes] = await Promise.all([
+      api.get<{ products: Product[] }>(pUrl),
+      api.get<{ categories: Category[] }>('/categories'),
+    ]);
+    setProducts(pRes.data.products);
+    setCategories(cRes.data.categories);
   };
 
   useEffect(() => {
-    loadProducts();
+    loadData('');
   }, []);
 
-  const openCreate = () => {
+  const resetForm = () => {
     setEditing(null);
+    setCategoryId('');
+    setTrackStock('inherit');
+    setSku('');
+    setBarcode('');
     setName('');
-    setProductionCost('');
-    setSellingPrice('');
-    setStock('');
-    setShowForm(true);
+    setProductionCost('0');
+    setSellingPrice('0');
+    setStock('0');
+    setMinStock('5');
   };
 
   const openEdit = (p: Product) => {
     setEditing(p);
+    setShowForm(true);
+    setCategoryId(p.category_id ? String(p.category_id) : '');
+    setTrackStock(p.track_stock || 'inherit');
+    setSku(p.sku || '');
+    setBarcode(p.barcode || '');
     setName(p.name);
     setProductionCost(String(Number(p.production_cost)));
     setSellingPrice(String(Number(p.selling_price)));
     setStock(p.stock === null ? '' : String(p.stock));
-    setShowForm(true);
+    setMinStock(String(p.min_stock ?? 5));
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload = {
       name,
-      production_cost: Number(productionCost),
-      selling_price: Number(sellingPrice),
-      stock: stock === '' ? null : Number(stock),
+      category_id: categoryId ? Number(categoryId) : null,
+      track_stock: trackStock,
+      sku: sku.trim() || null,
+      barcode: barcode.trim() || null,
+      production_cost: Number(productionCost) || 0,
+      selling_price: Number(sellingPrice) || 0,
+      stock: trackStock === 'off' || stock === '' ? null : Number(stock),
+      min_stock: Number(minStock) || 5,
     };
     if (editing) {
       await api.put(`/products/${editing.id}`, payload);
     } else {
       await api.post('/products', payload);
     }
-    setShowForm(false);
-    await loadProducts();
+    resetForm();
+    await loadData();
   };
 
-  const handleToggle = async (id: number) => {
-    await api.patch(`/products/${id}/toggle`);
-    await loadProducts();
+  const handleDelete = async (id: number) => {
+    await api.delete(`/products/${id}`);
+    await loadData();
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
-            Manajemen Produk
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Harga master fleksibel • dapat diedit di keranjang kasir tanpa mengubah master
-          </p>
+    <div className="space-y-5">
+      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Manage Products</h1>
+            <p className="text-xs text-slate-500 mt-1">CRUD - (Create - Delete - Update)</p>
+          </div>
+          <button
+            onClick={() => {
+              if (editing) {
+                resetForm();
+                setShowForm(true);
+              } else {
+                setShowForm(!showForm);
+              }
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium"
+          >
+            <Plus className="w-4 h-4" />
+            {showForm ? 'Tutup Form' : 'Tambah'}
+          </button>
         </div>
-        <button
-          onClick={openCreate}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium shadow-sm transition"
-        >
-          <Plus className="w-4 h-4" />
-          Tambah Produk
-        </button>
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              loadData(e.target.value);
+            }}
+            placeholder="Cari SKU / nama..."
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm"
+          />
+        </div>
       </div>
 
       {showForm && (
-        <form
-          onSubmit={handleSave}
-          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-4"
-        >
-          <input
-            placeholder="Nama Produk"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:ring-2 focus:ring-slate-900/10"
-          />
-          <input
-            type="number"
-            placeholder="Biaya Produksi (HPP)"
-            value={productionCost}
-            onChange={(e) => setProductionCost(e.target.value)}
-            required
-            className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:ring-2 focus:ring-slate-900/10"
-          />
-          <input
-            type="number"
-            placeholder="Harga Jual"
-            value={sellingPrice}
-            onChange={(e) => setSellingPrice(e.target.value)}
-            required
-            className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:ring-2 focus:ring-slate-900/10"
-          />
+        <form onSubmit={handleSave} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 className="text-base font-bold text-slate-900">
+              {editing ? 'Edit Produk' : 'Tambah Produk'}
+            </h2>
+            <span className="px-2.5 py-0.5 rounded-full text-xs bg-slate-100 border border-slate-200 text-slate-600">
+              Form
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Kategori</label>
+              <select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+              >
+                <option value="">-Kategori Default-</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Track Stock</label>
+              <select
+                value={trackStock}
+                onChange={(e) => setTrackStock(e.target.value as 'inherit' | 'on' | 'off')}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+              >
+                <option value="inherit">Ikuti default kategori</option>
+                <option value="on">ON (Lacak Stok)</option>
+                <option value="off">OFF (Tanpa Stok)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">SKU</label>
+              <input
+                value={sku}
+                onChange={(e) => setSku(e.target.value)}
+                placeholder="KOP-009"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Barcode</label>
+              <input
+                value={barcode}
+                onChange={(e) => setBarcode(e.target.value)}
+                placeholder="89912345..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Name *</label>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                placeholder="Contoh: Es Kopi Susu Aren"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Biaya Produksi</label>
+              <input
+                type="number"
+                value={productionCost}
+                onChange={(e) => setProductionCost(e.target.value)}
+                required
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Harga Jual</label>
+              <input
+                type="number"
+                value={sellingPrice}
+                onChange={(e) => setSellingPrice(e.target.value)}
+                required
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Stock</label>
+              <input
+                type="number"
+                value={stock}
+                onChange={(e) => setStock(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Minimum Stock</label>
+              <input
+                type="number"
+                value={minStock}
+                onChange={(e) => setMinStock(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+          </div>
+
           <div className="flex gap-2">
-            <input
-              type="number"
-              placeholder="Stok (opsional)"
-              value={stock}
-              onChange={(e) => setStock(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:ring-2 focus:ring-slate-900/10"
-            />
+            {editing && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="px-4 py-2.5 rounded-2xl border border-slate-200 text-sm font-medium"
+              >
+                Batal
+              </button>
+            )}
             <button
               type="submit"
-              className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800"
+              className="flex-1 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
             >
-              Simpan
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm hover:bg-slate-50"
-            >
-              Batal
+              {editing ? 'Update' : 'Simpan'}
             </button>
           </div>
         </form>
       )}
 
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-            <tr>
-              <th className="px-4 py-3 text-left font-medium">Nama Produk</th>
-              <th className="px-4 py-3 text-right font-medium">Biaya Produksi</th>
-              <th className="px-4 py-3 text-right font-medium">Harga Jual</th>
-              <th className="px-4 py-3 text-right font-medium">Stok</th>
-              <th className="px-4 py-3 text-center font-medium">Status</th>
-              <th className="px-4 py-3 text-right font-medium">Aksi</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {products.map((p) => (
-              <tr key={p.id} className="hover:bg-slate-50/60">
-                <td className="px-4 py-3 font-medium text-slate-900">{p.name}</td>
-                <td className="px-4 py-3 text-right text-slate-600 tabular-nums">
-                  {formatRupiah(p.production_cost)}
-                </td>
-                <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-900">
-                  {formatRupiah(p.selling_price)}
-                </td>
-                <td className="px-4 py-3 text-right tabular-nums">{p.stock ?? '-'}</td>
-                <td className="px-4 py-3 text-center">
-                  <span
-                    className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-                      p.is_active
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                        : 'bg-slate-100 border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {p.is_active ? 'Aktif' : 'Nonaktif'}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {products.map((p) => (
+          <div key={p.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 font-mono">
+                    {p.sku || `PRD-${p.id}`}
                   </span>
-                </td>
-                <td className="px-4 py-3 text-right space-x-2">
-                  <button
-                    onClick={() => openEdit(p)}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => handleToggle(p.id)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-medium"
-                  >
-                    <Power className="w-3 h-3" />
-                    {p.is_active ? 'Nonaktifkan' : 'Aktifkan'}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  <span className="text-slate-500">{p.category_name || 'Default'}</span>
+                </div>
+                <h3 className="text-base font-bold text-slate-900 mt-1.5">{p.name}</h3>
+                {p.barcode && (
+                  <p className="text-xs font-mono text-slate-500 mt-0.5">Barcode: {p.barcode}</p>
+                )}
+              </div>
+              <div className="text-right">
+                <div className="text-base font-bold text-slate-900 tabular-nums">
+                  {formatRupiah(p.selling_price)}
+                </div>
+                <div className="mt-1">
+                  {p.stock === null ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-xs bg-slate-100 border border-slate-200 text-slate-600">
+                      No Stock
+                    </span>
+                  ) : (
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${
+                        p.stock <= (p.min_stock ?? 5)
+                          ? 'bg-amber-50 border-amber-200 text-amber-700'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      }`}
+                    >
+                      Stok: {p.stock}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
+              <button
+                onClick={() => openEdit(p)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium hover:bg-slate-50"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Edit
+              </button>
+              <button
+                onClick={() => handleDelete(p.id)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 text-rose-600 text-xs font-medium hover:bg-rose-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );

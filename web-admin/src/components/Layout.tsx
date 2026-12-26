@@ -3,11 +3,13 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import {
   BarChart3,
   Clock,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
   Package,
   Store,
+  Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -19,9 +21,11 @@ export default function Layout() {
 
   const navItems = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'kasir'] },
+    { to: '/categories', label: 'Categories', icon: Layers, roles: ['admin'] },
     { to: '/products', label: 'Produk', icon: Package, roles: ['admin'] },
+    { to: '/users', label: 'Users', icon: Users, roles: ['admin'] },
+    { to: '/reports', label: 'Reports', icon: BarChart3, roles: ['admin', 'kasir'] },
     { to: '/shifts', label: 'Status Shift', icon: Clock, roles: ['admin', 'kasir'] },
-    { to: '/reports', label: 'Laporan & Laba', icon: BarChart3, roles: ['admin', 'kasir'] },
   ].filter((item) => !user || item.roles.includes(user.role));
 
   const sidebarContent = (

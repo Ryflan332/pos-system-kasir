@@ -4,7 +4,9 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
+import CategoriesPage from './pages/CategoriesPage';
 import ProductsPage from './pages/ProductsPage';
+import UsersPage from './pages/UsersPage';
 import ShiftsPage from './pages/ShiftsPage';
 import ReportsPage from './pages/ReportsPage';
 
@@ -29,7 +31,9 @@ export default function App() {
             }
           >
             <Route index element={<DashboardPage />} />
+            <Route path="categories" element={<CategoriesPage />} />
             <Route path="products" element={<ProductsPage />} />
+            <Route path="users" element={<UsersPage />} />
             <Route path="shifts" element={<ShiftsPage />} />
             <Route path="reports" element={<ReportsPage />} />
           </Route>
