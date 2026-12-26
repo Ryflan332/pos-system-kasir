@@ -1,0 +1,16 @@
+# Node / Backend / Web
+node_modules/
+dist/
+build/
+.env
+*.log
+
+# Flutter / Mobile
+mobile-kasir/.dart_tool/
+mobile-kasir/.packages
+mobile-kasir/build/
+mobile-kasir/.flutter-plugins
+mobile-kasir/.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
