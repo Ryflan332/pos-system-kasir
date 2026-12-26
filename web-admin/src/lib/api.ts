@@ -18,5 +18,5 @@ export function formatRupiah(value: number | string | null | undefined): string 
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(Math.abs(num));
-  return num < 0 ? `-Rp.${absFormatted}` : `Rp.${absFormatted}`;
+  return num < 0 ? `-Rp ${absFormatted}` : `Rp ${absFormatted}`;
 }

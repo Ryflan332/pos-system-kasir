@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/format_rupiah.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/ui_kit.dart';
 import 'process_payment_screen.dart';
 
@@ -213,15 +214,11 @@ class _POSScreenState extends State<POSScreen> {
         _idempotencyKey = _uuid.v4();
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Order berhasil disimpan ke Pending Orders')),
-        );
+        AppToast.success(context, 'Order berhasil disimpan ke Pending Orders');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-        );
+        AppToast.error(context, e.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -749,6 +746,7 @@ class _POSScreenState extends State<POSScreen> {
                                 child: TextField(
                                   controller: _customPriceCtrl,
                                   keyboardType: TextInputType.number,
+                                  inputFormatters: [IdrInputFormatter()],
                                   decoration: const InputDecoration(
                                     prefixText: 'Rp ',
                                     contentPadding:

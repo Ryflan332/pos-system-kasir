@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Edit3, Plus, Search, Trash2 } from 'lucide-react';
 import { api, formatRupiah } from '../lib/api';
+import { useToast } from '../context/ToastContext';
 
 interface Product {
   id: number;
@@ -24,6 +25,7 @@ interface Category {
 }
 
 export default function ProductsPage() {
+  const toast = useToast();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [search, setSearch] = useState('');
@@ -98,8 +100,10 @@ export default function ProductsPage() {
     };
     if (editing) {
       await api.put(`/products/${editing.id}`, payload);
+      toast.success('Produk berhasil diperbarui');
     } else {
       await api.post('/products', payload);
+      toast.success('Produk berhasil ditambahkan');
     }
     resetForm();
     await loadData();
@@ -107,6 +111,7 @@ export default function ProductsPage() {
 
   const handleDelete = async (id: number) => {
     await api.delete(`/products/${id}`);
+    toast.info('Produk berhasil dihapus');
     await loadData();
   };
 

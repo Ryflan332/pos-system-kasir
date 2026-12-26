@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Edit3, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useToast } from '../context/ToastContext';
 
 interface UserRow {
   id: number;
@@ -11,6 +12,7 @@ interface UserRow {
 }
 
 export default function UsersPage() {
+  const toast = useToast();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<UserRow | null>(null);
@@ -55,8 +57,10 @@ export default function UsersPage() {
         role,
         ...(password.trim() ? { password: password.trim() } : {}),
       });
+      toast.success('User berhasil diperbarui');
     } else {
       await api.post('/users', { name, email, password, role });
+      toast.success('User baru berhasil ditambahkan');
     }
     setShowForm(false);
     await load();
@@ -64,11 +68,13 @@ export default function UsersPage() {
 
   const handleToggle = async (id: number) => {
     await api.patch(`/users/${id}/toggle`);
+    toast.info('Status user diperbarui');
     await load();
   };
 
   const handleDelete = async (id: number) => {
     await api.delete(`/users/${id}`);
+    toast.info('User dihapus');
     await load();
   };
 

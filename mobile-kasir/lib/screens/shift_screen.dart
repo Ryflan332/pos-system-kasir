@@ -14,7 +14,6 @@ class ShiftStatusScreen extends StatefulWidget {
 
 class _ShiftStatusScreenState extends State<ShiftStatusScreen> {
   Map<String, dynamic>? _activeShift;
-  Map<String, dynamic>? _dash;
   bool _loading = true;
 
   @override
@@ -26,14 +25,10 @@ class _ShiftStatusScreenState extends State<ShiftStatusScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final results = await Future.wait([
-        ApiService.get('/shifts/active'),
-        ApiService.get('/reports/dashboard').catchError((_) => <String, dynamic>{}),
-      ]);
+      final res = await ApiService.get('/shifts/active');
       if (!mounted) return;
       setState(() {
-        _activeShift = results[0]['shift'];
-        _dash = results[1] as Map<String, dynamic>;
+        _activeShift = res['shift'];
         _loading = false;
       });
     } catch (_) {
@@ -50,9 +45,15 @@ class _ShiftStatusScreenState extends State<ShiftStatusScreen> {
     final modalAwal = shiftOpen
         ? (num.tryParse(_activeShift!['opening_balance']?.toString() ?? '0') ?? 0)
         : 0;
-    final cashSales = num.tryParse(_dash?['totalCash']?.toString() ?? '0') ?? 0;
-    final qrisSales = num.tryParse(_dash?['totalQris']?.toString() ?? '0') ?? 0;
-    final expenses = num.tryParse(_dash?['expensesToday']?.toString() ?? '0') ?? 0;
+    final cashSales = shiftOpen
+        ? (num.tryParse(_activeShift!['cash_sales']?.toString() ?? '0') ?? 0)
+        : 0;
+    final qrisSales = shiftOpen
+        ? (num.tryParse(_activeShift!['qris_sales']?.toString() ?? '0') ?? 0)
+        : 0;
+    final expenses = shiftOpen
+        ? (num.tryParse(_activeShift!['total_expenses']?.toString() ?? '0') ?? 0)
+        : 0;
     final totalNetSales = cashSales + qrisSales;
     final estimasiLaci = modalAwal + cashSales - expenses;
 
@@ -372,7 +373,7 @@ class _OpenShiftScreenState extends State<OpenShiftScreen> {
 
   void _addNominal(int delta) {
     final current = int.tryParse(_cashCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-    _cashCtrl.text = (current + delta).toString();
+    _cashCtrl.text = formatRupiah(current + delta).replaceFirst('Rp ', '');
   }
 
   Future<void> _submit() async {
@@ -536,7 +537,7 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
 
   void _addNominal(int delta) {
     final current = int.tryParse(_closingCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-    _closingCtrl.text = (current + delta).toString();
+    _closingCtrl.text = formatRupiah(current + delta).replaceFirst('Rp ', '');
   }
 
   Future<void> _submit() async {

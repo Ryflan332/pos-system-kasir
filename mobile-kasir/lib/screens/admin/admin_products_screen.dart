@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../services/api_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/format_rupiah.dart';
+import '../../widgets/app_toast.dart';
 import '../../widgets/ui_kit.dart';
 
 class AdminProductsScreen extends StatefulWidget {
@@ -145,15 +146,11 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
       _resetForm();
       await _load();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Produk berhasil disimpan')),
-        );
+        AppToast.success(context, 'Produk berhasil disimpan');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-        );
+        AppToast.error(context, e.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -168,13 +165,11 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
         final msg = res['softDisabled'] == true
             ? 'Produk pernah dipakai transaksi -> dinonaktifkan'
             : 'Produk berhasil dihapus';
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        AppToast.info(context, msg);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-        );
+        AppToast.error(context, e.toString().replaceFirst('Exception: ', ''));
       }
     }
   }
@@ -333,6 +328,8 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                           TextField(
                             controller: _costCtrl,
                             keyboardType: TextInputType.number,
+                            inputFormatters: [IdrInputFormatter()],
+                            decoration: const InputDecoration(prefixText: 'Rp '),
                           ),
                         ],
                       ),
@@ -348,6 +345,8 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                           TextField(
                             controller: _priceCtrl,
                             keyboardType: TextInputType.number,
+                            inputFormatters: [IdrInputFormatter()],
+                            decoration: const InputDecoration(prefixText: 'Rp '),
                           ),
                         ],
                       ),

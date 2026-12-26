@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Edit3, Plus, Search, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { useToast } from '../context/ToastContext';
 
 interface Category {
   id: number;
@@ -14,6 +15,7 @@ interface Category {
 }
 
 export default function CategoriesPage() {
+  const toast = useToast();
   const [categories, setCategories] = useState<Category[]>([]);
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -71,10 +73,10 @@ export default function CategoriesPage() {
     };
     if (editing) {
       await api.put(`/categories/${editing.id}`, payload);
-      setBanner('Kategori berhasil diperbarui.');
+      toast.success('Kategori berhasil diperbarui');
     } else {
       await api.post('/categories', payload);
-      setBanner('Kategori berhasil ditambahkan.');
+      toast.success('Kategori berhasil ditambahkan');
     }
     setShowForm(false);
     await load();
@@ -82,7 +84,7 @@ export default function CategoriesPage() {
 
   const handleDelete = async (id: number) => {
     await api.delete(`/categories/${id}`);
-    setBanner('Kategori berhasil dihapus.');
+    toast.info('Kategori berhasil dihapus');
     await load();
   };
 

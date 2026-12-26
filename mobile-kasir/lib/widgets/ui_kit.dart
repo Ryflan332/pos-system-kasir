@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../utils/format_rupiah.dart';
 
 class AppCard extends StatelessWidget {
   final Widget child;
@@ -246,6 +247,7 @@ class RupiahInputBox extends StatelessWidget {
             child: TextField(
               controller: controller,
               keyboardType: TextInputType.number,
+              inputFormatters: [IdrInputFormatter()],
               onChanged: onChanged,
               style: const TextStyle(
                 fontSize: 20,
