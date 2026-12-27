@@ -12,6 +12,18 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+api.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    if (err?.response?.status === 401 && window.location.pathname !== '/login') {
+      localStorage.removeItem('pos_token');
+      localStorage.removeItem('pos_user');
+      window.location.href = '/login';
+    }
+    return Promise.reject(err);
+  }
+);
+
 export function formatRupiah(value: number | string | null | undefined): string {
   const num = Math.round(Number(value ?? 0));
   const absFormatted = new Intl.NumberFormat('id-ID', {

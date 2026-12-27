@@ -329,7 +329,10 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                             controller: _costCtrl,
                             keyboardType: TextInputType.number,
                             inputFormatters: [IdrInputFormatter()],
-                            decoration: const InputDecoration(prefixText: 'Rp '),
+                            onTap: () {
+                              if (_costCtrl.text == '0') _costCtrl.clear();
+                            },
+                            decoration: const InputDecoration(prefixText: 'Rp ', hintText: '0'),
                           ),
                         ],
                       ),
@@ -346,7 +349,10 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                             controller: _priceCtrl,
                             keyboardType: TextInputType.number,
                             inputFormatters: [IdrInputFormatter()],
-                            decoration: const InputDecoration(prefixText: 'Rp '),
+                            onTap: () {
+                              if (_priceCtrl.text == '0') _priceCtrl.clear();
+                            },
+                            decoration: const InputDecoration(prefixText: 'Rp ', hintText: '0'),
                           ),
                         ],
                       ),

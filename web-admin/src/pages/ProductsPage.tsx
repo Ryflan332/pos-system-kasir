@@ -71,6 +71,14 @@ export default function ProductsPage() {
     setMinStock('5');
   };
 
+  const formatIdrInput = (raw: string) => {
+    const digits = raw.replace(/\D/g, '');
+    if (!digits) return '';
+    return new Intl.NumberFormat('id-ID').format(Number(digits));
+  };
+
+  const parseIdrInput = (raw: string) => Number(raw.replace(/\D/g, '')) || 0;
+
   const openEdit = (p: Product) => {
     setEditing(p);
     setShowForm(true);
@@ -79,8 +87,8 @@ export default function ProductsPage() {
     setSku(p.sku || '');
     setBarcode(p.barcode || '');
     setName(p.name);
-    setProductionCost(String(Number(p.production_cost)));
-    setSellingPrice(String(Number(p.selling_price)));
+    setProductionCost(formatIdrInput(String(Math.round(Number(p.production_cost)))));
+    setSellingPrice(formatIdrInput(String(Math.round(Number(p.selling_price)))));
     setStock(p.stock === null ? '' : String(p.stock));
     setMinStock(String(p.min_stock ?? 5));
   };
@@ -93,26 +101,40 @@ export default function ProductsPage() {
       track_stock: trackStock,
       sku: sku.trim() || null,
       barcode: barcode.trim() || null,
-      production_cost: Number(productionCost) || 0,
-      selling_price: Number(sellingPrice) || 0,
+      production_cost: parseIdrInput(productionCost),
+      selling_price: parseIdrInput(sellingPrice),
       stock: trackStock === 'off' || stock === '' ? null : Number(stock),
       min_stock: Number(minStock) || 5,
     };
-    if (editing) {
-      await api.put(`/products/${editing.id}`, payload);
-      toast.success('Produk berhasil diperbarui');
-    } else {
-      await api.post('/products', payload);
-      toast.success('Produk berhasil ditambahkan');
+    try {
+      if (editing) {
+        await api.put(`/products/${editing.id}`, payload);
+        toast.success('Produk berhasil diperbarui');
+      } else {
+        await api.post('/products', payload);
+        toast.success('Produk berhasil ditambahkan');
+      }
+      resetForm();
+      await loadData();
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+        'Gagal menyimpan produk.';
+      toast.error(msg);
     }
-    resetForm();
-    await loadData();
   };
 
   const handleDelete = async (id: number) => {
-    await api.delete(`/products/${id}`);
-    toast.info('Produk berhasil dihapus');
-    await loadData();
+    try {
+      await api.delete(`/products/${id}`);
+      toast.info('Produk berhasil dihapus');
+      await loadData();
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+        'Gagal menghapus produk.';
+      toast.error(msg);
+    }
   };
 
   return (
@@ -221,30 +243,54 @@ export default function ProductsPage() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Biaya Produksi</label>
-              <input
-                type="number"
-                value={productionCost}
-                onChange={(e) => setProductionCost(e.target.value)}
-                required
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-              />
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-500">
+                  Rp
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={productionCost}
+                  onFocus={() => {
+                    if (productionCost === '0') setProductionCost('');
+                  }}
+                  onChange={(e) => setProductionCost(formatIdrInput(e.target.value))}
+                  placeholder="0"
+                  required
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold tabular-nums"
+                />
+              </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Harga Jual</label>
-              <input
-                type="number"
-                value={sellingPrice}
-                onChange={(e) => setSellingPrice(e.target.value)}
-                required
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-              />
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-500">
+                  Rp
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={sellingPrice}
+                  onFocus={() => {
+                    if (sellingPrice === '0') setSellingPrice('');
+                  }}
+                  onChange={(e) => setSellingPrice(formatIdrInput(e.target.value))}
+                  placeholder="0"
+                  required
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold tabular-nums"
+                />
+              </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Stock</label>
               <input
                 type="number"
                 value={stock}
+                onFocus={() => {
+                  if (stock === '0') setStock('');
+                }}
                 onChange={(e) => setStock(e.target.value)}
+                placeholder="0"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
               />
             </div>
