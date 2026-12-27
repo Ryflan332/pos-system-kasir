@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../services/api_service.dart';
+import '../services/offline_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/format_rupiah.dart';
 import '../widgets/app_toast.dart';
@@ -41,6 +42,7 @@ class POSScreen extends StatefulWidget {
 
 class _POSScreenState extends State<POSScreen> {
   List<dynamic> _products = [];
+  List<dynamic> _apiCategories = [];
   bool _shiftActive = true;
   String _search = '';
   String _selectedCategory = 'Semua';
@@ -94,29 +96,52 @@ class _POSScreenState extends State<POSScreen> {
       _loadError = null;
     });
     try {
+      await OfflineService.syncQueue().catchError((_) => 0);
       final results = await Future.wait([
         ApiService.get('/products'),
         ApiService.get('/shifts/active').catchError((_) => {'shift': null}),
+        ApiService.get('/categories').catchError((_) => {'categories': []}),
       ]);
+      final products = results[0]['products'] as List<dynamic>;
+      final shiftOpen = results[1]['shift'] != null;
+      final apiCats = (results[2]['categories'] as List?) ?? [];
+      await OfflineService.cacheProducts(products);
+      await OfflineService.cacheCategories(apiCats);
+      await OfflineService.cacheShiftStatus(shiftOpen);
       if (!mounted) return;
       setState(() {
-        _products = results[0]['products'] as List<dynamic>;
-        _shiftActive = results[1]['shift'] != null;
+        _products = products;
+        _apiCategories = apiCats;
+        _shiftActive = shiftOpen;
         _loading = false;
       });
     } catch (e) {
+      final cached = await OfflineService.getCachedProducts();
+      final cachedCats = await OfflineService.getCachedCategories();
+      final cachedShift = await OfflineService.getCachedShiftStatus();
       if (!mounted) return;
+      if (cached.isNotEmpty) {
+        setState(() {
+          _products = cached;
+          _apiCategories = cachedCats;
+          _shiftActive = cachedShift;
+          _loading = false;
+          _loadError = null;
+        });
+        AppToast.info(context, 'Mode Offline: memakai cache produk lokal');
+        return;
+      }
       final msg = e.toString().replaceFirst('Exception: ', '');
       setState(() {
         _loading = false;
         _loadError = msg;
       });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      AppToast.error(context, msg);
     }
   }
 
   String _productCategory(dynamic p) {
-    final explicit = (p['category'] ?? '').toString().trim();
+    final explicit = (p['category_name'] ?? p['category'] ?? '').toString().trim();
     if (explicit.isNotEmpty) return explicit;
     final name = (p['name'] ?? '').toString().toLowerCase();
     const drinkKeywords = ['es ', 'teh', 'kopi', 'jus', 'air ', 'susu', 'minum', 'latte', 'matcha'];
@@ -128,6 +153,12 @@ class _POSScreenState extends State<POSScreen> {
 
   List<String> get _categories {
     final cats = <String>{'Semua'};
+    for (final c in _apiCategories) {
+      if (c['is_active'] != false) {
+        final name = (c['name'] ?? '').toString().trim();
+        if (name.isNotEmpty) cats.add(name);
+      }
+    }
     for (final p in _products) {
       cats.add(_productCategory(p));
     }
@@ -217,7 +248,30 @@ class _POSScreenState extends State<POSScreen> {
         AppToast.success(context, 'Order berhasil disimpan ke Pending Orders');
       }
     } catch (e) {
-      if (mounted) {
+      final online = await OfflineService.hasInternet();
+      if (!online && widget.initialHoldOrder == null) {
+        await OfflineService.enqueueTransaction({
+          'idempotency_key': _idempotencyKey,
+          'order_type': _orderType,
+          'hold': true,
+          'notes': _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+          'items': _cart
+              .map((c) => {
+                    'product_id': c.productId,
+                    'qty': c.qty,
+                    'price_at_transaction': c.priceAtTransaction,
+                  })
+              .toList(),
+        });
+        if (!mounted) return;
+        setState(() {
+          _cart.clear();
+          _noteCtrl.clear();
+          _editingPriceProductId = null;
+          _idempotencyKey = _uuid.v4();
+        });
+        AppToast.info(context, 'Mode Offline: Hold Order disimpan lokal & akan sync otomatis');
+      } else if (mounted) {
         AppToast.error(context, e.toString().replaceFirst('Exception: ', ''));
       }
     } finally {

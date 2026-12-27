@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/bluetooth_printer_service.dart';
+import '../services/offline_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/format_rupiah.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/ui_kit.dart';
 import 'pos_screen.dart';
 import 'qris_payment_screen.dart';
@@ -33,6 +35,7 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
   String _method = 'cash'; // 'cash' | 'qris'
   bool _autoPrint = true;
   bool _submitting = false;
+  bool _isOnline = true;
   Map<String, dynamic>? _paidTx;
   late TextEditingController _cashCtrl;
 
@@ -49,7 +52,21 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
   @override
   void initState() {
     super.initState();
-    _cashCtrl = TextEditingController(text: _totalAmount.round().toString());
+    _cashCtrl = TextEditingController(
+      text: formatRupiah(_totalAmount).replaceFirst('Rp ', ''),
+    );
+    _checkConnectivity();
+  }
+
+  Future<void> _checkConnectivity() async {
+    final online = await OfflineService.hasInternet();
+    if (!mounted) return;
+    setState(() {
+      _isOnline = online;
+      if (!online && _method == 'qris') {
+        _method = 'cash';
+      }
+    });
   }
 
   @override
@@ -114,10 +131,47 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
       );
       Navigator.pop(context, 'paid');
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      final online = await OfflineService.hasInternet();
+      if (!online && widget.existingTransactionId == null) {
+        final payload = {
+          'idempotency_key': widget.idempotencyKey,
+          'order_type': widget.orderType,
+          'hold': false,
+          'payment_method': 'cash',
+          'cash_received': _cashReceived,
+          'notes': widget.notes,
+          'items': _itemsPayload(),
+        };
+        await OfflineService.enqueueTransaction(payload);
+        final localTx = {
+          'invoice_number': 'OFF-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+          'order_type': widget.orderType,
+          'payment_method': 'cash',
+          'total_amount': _totalAmount,
+          'cash_received': _cashReceived,
+          'change_amount': _changeAmount,
+          'items': widget.items
+              .map((c) => {
+                    'product_name': c.name,
+                    'qty': c.qty,
+                    'price_at_transaction': c.priceAtTransaction,
+                    'subtotal': c.subtotal,
+                  })
+              .toList(),
+        };
+        if (_autoPrint) {
+          await BluetoothPrinterService.printTransactionReceipt(localTx).catchError((_) {});
+        }
+        if (!mounted) return;
+        AppToast.success(
+          context,
+          'Mode Offline: Cash disimpan & struk dicetak! Kembalian: ${formatRupiah(_changeAmount)}',
         );
+        Navigator.pop(context, 'paid');
+        return;
+      }
+      if (mounted) {
+        AppToast.error(context, e.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -126,6 +180,14 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
 
   Future<void> _confirmQris() async {
     if (_submitting) return;
+    final online = await OfflineService.hasInternet();
+    if (!online) {
+      setState(() => _isOnline = false);
+      if (mounted) {
+        AppToast.error(context, 'QRIS memerlukan koneksi internet.');
+      }
+      return;
+    }
     setState(() => _submitting = true);
     try {
       dynamic res;
@@ -157,10 +219,47 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
         Navigator.pop(context, 'paid');
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      final online = await OfflineService.hasInternet();
+      if (!online && widget.existingTransactionId == null) {
+        final payload = {
+          'idempotency_key': widget.idempotencyKey,
+          'order_type': widget.orderType,
+          'hold': false,
+          'payment_method': 'cash',
+          'cash_received': _cashReceived,
+          'notes': widget.notes,
+          'items': _itemsPayload(),
+        };
+        await OfflineService.enqueueTransaction(payload);
+        final localTx = {
+          'invoice_number': 'OFF-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+          'order_type': widget.orderType,
+          'payment_method': 'cash',
+          'total_amount': _totalAmount,
+          'cash_received': _cashReceived,
+          'change_amount': _changeAmount,
+          'items': widget.items
+              .map((c) => {
+                    'product_name': c.name,
+                    'qty': c.qty,
+                    'price_at_transaction': c.priceAtTransaction,
+                    'subtotal': c.subtotal,
+                  })
+              .toList(),
+        };
+        if (_autoPrint) {
+          await BluetoothPrinterService.printTransactionReceipt(localTx).catchError((_) {});
+        }
+        if (!mounted) return;
+        AppToast.success(
+          context,
+          'Mode Offline: Cash disimpan & struk dicetak! Kembalian: ${formatRupiah(_changeAmount)}',
         );
+        Navigator.pop(context, 'paid');
+        return;
+      }
+      if (mounted) {
+        AppToast.error(context, e.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -408,10 +507,15 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
                         ),
                         Expanded(
                           child: _MethodSegment(
-                            label: 'QRIS Dinamis',
+                            label: _isOnline ? 'QRIS Dinamis' : 'QRIS (Offline)',
                             icon: Icons.qr_code_2_rounded,
                             active: _method == 'qris',
-                            onTap: () => setState(() => _method = 'qris'),
+                            onTap: () {
+                              if (!_isOnline) {
+                                AppToast.error(context, 'QRIS memerlukan koneksi internet.');
+                              }
+                              setState(() => _method = 'qris');
+                            },
                           ),
                         ),
                       ],
@@ -447,20 +551,20 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
                         SmallPillButton(
                           label: 'Uang Pas',
                           onTap: () => setState(() {
-                            _cashCtrl.text = _totalAmount.round().toString();
+                            _cashCtrl.text = formatRupiah(_totalAmount).replaceFirst('Rp ', '');
                           }),
                         ),
                         SmallPillButton(
                           label: 'Rp 30.000',
-                          onTap: () => setState(() => _cashCtrl.text = '30000'),
+                          onTap: () => setState(() => _cashCtrl.text = '30.000'),
                         ),
                         SmallPillButton(
                           label: 'Rp 50.000',
-                          onTap: () => setState(() => _cashCtrl.text = '50000'),
+                          onTap: () => setState(() => _cashCtrl.text = '50.000'),
                         ),
                         SmallPillButton(
                           label: 'Rp 100.000',
-                          onTap: () => setState(() => _cashCtrl.text = '100000'),
+                          onTap: () => setState(() => _cashCtrl.text = '100.000'),
                         ),
                       ],
                     ),
@@ -512,18 +616,30 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: AppColors.purpleLight,
+                        color: _isOnline ? AppColors.purpleLight : AppColors.redBg,
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.purpleBorder),
+                        border: Border.all(
+                          color: _isOnline ? AppColors.purpleBorder : AppColors.redBorder,
+                        ),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
-                          Icon(Icons.qr_code_2_rounded, color: AppColors.purple, size: 28),
-                          SizedBox(width: 12),
+                          Icon(
+                            _isOnline ? Icons.qr_code_2_rounded : Icons.wifi_off_rounded,
+                            color: _isOnline ? AppColors.purple : AppColors.redDark,
+                            size: 28,
+                          ),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              'Sistem akan membuat kode QRIS Dinamis sesuai nominal tagihan dan memantau status pembayaran otomatis.',
-                              style: TextStyle(fontSize: 12.5, color: AppColors.slate700),
+                              _isOnline
+                                  ? 'Sistem akan membuat kode QRIS Dinamis sesuai nominal tagihan dan memantau status pembayaran otomatis.'
+                                  : 'QRIS memerlukan koneksi internet.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: _isOnline ? FontWeight.w400 : FontWeight.w700,
+                                color: _isOnline ? AppColors.slate700 : AppColors.redDark,
+                              ),
                             ),
                           ),
                         ],
@@ -534,11 +650,13 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
                       width: double.infinity,
                       height: 48,
                       child: FilledButton.icon(
-                        onPressed: _submitting ? null : _confirmQris,
+                        onPressed: (_submitting || !_isOnline) ? null : _confirmQris,
                         style: FilledButton.styleFrom(backgroundColor: AppColors.purple),
                         icon: const Icon(Icons.qr_code_scanner_rounded, size: 19),
                         label: Text(
-                          _submitting ? 'Membuat QRIS...' : 'Buat QRIS Dinamis',
+                          !_isOnline
+                              ? 'QRIS Dinonaktifkan (Offline)'
+                              : (_submitting ? 'Membuat QRIS...' : 'Buat QRIS Dinamis'),
                           style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
                         ),
                       ),

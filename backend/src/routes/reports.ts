@@ -241,6 +241,18 @@ router.get('/sales', requireRole('admin', 'kasir'), async (req: AuthRequest, res
       filter.params
     );
 
+    const topProductsRes = await query(
+      `SELECT p.id, p.name, SUM(td.qty)::int AS total_qty, SUM(td.subtotal)::numeric AS total_revenue
+       FROM transaction_details td
+       JOIN transactions t ON t.id = td.transaction_id
+       JOIN products p ON p.id = td.product_id
+       WHERE t.status = 'completed' AND t.payment_status = 'paid' AND ${tdWhere}
+       GROUP BY p.id, p.name
+       ORDER BY total_qty DESC
+       LIMIT 5`,
+      filter.params
+    );
+
     const row = txSummaryRes.rows[0];
     res.json({
       range: filter.isShift ? `shift:${shiftId}` : range,
@@ -254,6 +266,7 @@ router.get('/sales', requireRole('admin', 'kasir'), async (req: AuthRequest, res
       totalTakeAway: Number(row.total_take_away),
       totalCash: Number(row.total_cash),
       totalQris: Number(row.total_qris),
+      topProducts: topProductsRes.rows,
     });
   } catch (err) {
     console.error('Sales report error:', err);

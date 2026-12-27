@@ -54,16 +54,16 @@ class _ReportScreenState extends State<ReportScreen> {
 
       final results = await Future.wait([
         ApiService.get(salesUrl),
-        ApiService.get('/reports/dashboard').catchError((_) => {'topProducts': []}),
         ApiService.get(txUrl).catchError((_) => {'transactions': []}),
       ]);
       if (!mounted) return;
+      final salesMap = results[0] as Map<String, dynamic>;
       setState(() {
         _shifts = shifts;
         _selectedShiftId = targetShiftId;
-        _sales = results[0] as Map<String, dynamic>;
-        _topProducts = (results[1]['topProducts'] as List?) ?? [];
-        _transactions = (results[2]['transactions'] as List?) ?? [];
+        _sales = salesMap;
+        _topProducts = (salesMap['topProducts'] as List?) ?? [];
+        _transactions = (results[1]['transactions'] as List?) ?? [];
         _loading = false;
       });
     } catch (_) {

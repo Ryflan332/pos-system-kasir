@@ -15,21 +15,43 @@ const expenseSchema = z.object({
 router.get('/', requireRole('admin', 'kasir', 'petugas'), async (req: AuthRequest, res: Response) => {
   try {
     const isPetugas = req.user?.role === 'petugas';
-    const sql = isPetugas
-      ? `SELECT e.*, u.name AS user_name
-         FROM expenses e
-         JOIN users u ON u.id = e.user_id
-         WHERE e.user_id = $1
-         ORDER BY e.created_at DESC
-         LIMIT 100`
-      : `SELECT e.*, u.name AS user_name
-         FROM expenses e
-         JOIN users u ON u.id = e.user_id
-         ORDER BY e.created_at DESC
-         LIMIT 100`;
+    const scope = req.query.scope as string | undefined;
+    let shiftId = req.query.shift_id ? Number(req.query.shift_id) : undefined;
 
-    const result = await query(sql, isPetugas ? [req.user!.id] : []);
-    res.json({ expenses: result.rows });
+    if (scope === 'active_shift' && !shiftId) {
+      const activeRes = await query<{ id: number }>(
+        `SELECT id FROM shifts WHERE status = 'open' LIMIT 1`
+      );
+      if (activeRes.rows.length === 0) {
+        res.json({ expenses: [], shiftId: null });
+        return;
+      }
+      shiftId = activeRes.rows[0].id;
+    }
+
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+    if (isPetugas) {
+      params.push(req.user!.id);
+      conditions.push(`e.user_id = $${params.length}`);
+    }
+    if (shiftId) {
+      params.push(shiftId);
+      conditions.push(`e.shift_id = $${params.length}`);
+    }
+
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const sql = `
+      SELECT e.*, u.name AS user_name
+      FROM expenses e
+      JOIN users u ON u.id = e.user_id
+      ${where}
+      ORDER BY e.created_at DESC
+      LIMIT 100
+    `;
+
+    const result = await query(sql, params);
+    res.json({ expenses: result.rows, shiftId: shiftId ?? null });
   } catch (err) {
     console.error('Get expenses error:', err);
     res.status(500).json({ error: 'Gagal mengambil data pengeluaran' });

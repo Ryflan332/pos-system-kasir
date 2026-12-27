@@ -39,7 +39,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final res = await ApiService.get('/expenses');
+      final res = await ApiService.get('/expenses?scope=active_shift');
       if (!mounted) return;
       setState(() {
         _expenses = res['expenses'] as List<dynamic>;
