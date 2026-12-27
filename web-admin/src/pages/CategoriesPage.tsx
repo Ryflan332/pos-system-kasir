@@ -71,21 +71,35 @@ export default function CategoriesPage() {
       default_track_stock: defaultTrackStock,
       is_active: isActive,
     };
-    if (editing) {
-      await api.put(`/categories/${editing.id}`, payload);
-      toast.success('Kategori berhasil diperbarui');
-    } else {
-      await api.post('/categories', payload);
-      toast.success('Kategori berhasil ditambahkan');
+    try {
+      if (editing) {
+        await api.put(`/categories/${editing.id}`, payload);
+        toast.success('Kategori berhasil diperbarui');
+      } else {
+        await api.post('/categories', payload);
+        toast.success('Kategori berhasil ditambahkan');
+      }
+      setShowForm(false);
+      await load();
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+        'Gagal menyimpan kategori. Pastikan login sebagai Admin.';
+      toast.error(msg);
     }
-    setShowForm(false);
-    await load();
   };
 
   const handleDelete = async (id: number) => {
-    await api.delete(`/categories/${id}`);
-    toast.info('Kategori berhasil dihapus');
-    await load();
+    try {
+      await api.delete(`/categories/${id}`);
+      toast.info('Kategori berhasil dihapus');
+      await load();
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+        'Gagal menghapus kategori.';
+      toast.error(msg);
+    }
   };
 
   return (
