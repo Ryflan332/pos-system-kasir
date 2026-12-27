@@ -174,6 +174,23 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
     }
   }
 
+  Future<void> _toggleProduct(int id, bool currentlyActive) async {
+    try {
+      await ApiService.patch('/products/$id/toggle');
+      await _load();
+      if (mounted) {
+        AppToast.info(
+          context,
+          currentlyActive ? 'Produk dinonaktifkan' : 'Produk diaktifkan',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, e.toString().replaceFirst('Exception: ', ''));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -513,15 +530,27 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                       ],
                     ),
                     const Divider(height: 20, color: AppColors.borderLight),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
+                        OutlinedButton.icon(
+                          onPressed: () => _toggleProduct(p['id'] as int, isActive),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: isActive ? AppColors.amber : AppColors.green,
+                            side: BorderSide(
+                              color: isActive ? AppColors.amberBorder : AppColors.greenBorder,
+                            ),
+                          ),
+                          icon: const Icon(Icons.power_settings_new, size: 16),
+                          label: Text(isActive ? 'Nonaktifkan' : 'Aktifkan'),
+                        ),
                         OutlinedButton.icon(
                           onPressed: () => _startEdit(p as Map<String, dynamic>),
                           icon: const Icon(Icons.edit_outlined, size: 16),
                           label: const Text('Edit'),
                         ),
-                        const SizedBox(width: 8),
                         OutlinedButton.icon(
                           onPressed: () => _deleteProduct(p['id'] as int),
                           style: OutlinedButton.styleFrom(

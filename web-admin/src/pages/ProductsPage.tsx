@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Edit3, Plus, Search, Trash2 } from 'lucide-react';
+import { Edit3, Plus, Power, Search, Trash2 } from 'lucide-react';
 import { api, formatRupiah } from '../lib/api';
 import { useToast } from '../context/ToastContext';
 
@@ -133,6 +133,19 @@ export default function ProductsPage() {
       const msg =
         (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
         'Gagal menghapus produk.';
+      toast.error(msg);
+    }
+  };
+
+  const handleToggle = async (p: Product) => {
+    try {
+      await api.patch(`/products/${p.id}/toggle`);
+      toast.info(p.is_active ? 'Produk dinonaktifkan' : 'Produk diaktifkan');
+      await loadData();
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+        'Gagal mengubah status produk.';
       toast.error(msg);
     }
   };
@@ -335,6 +348,15 @@ export default function ProductsPage() {
                     {p.sku || `PRD-${p.id}`}
                   </span>
                   <span className="text-slate-500">{p.category_name || 'Default'}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                      p.is_active
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                    }`}
+                  >
+                    {p.is_active ? 'Aktif' : 'Nonaktif'}
+                  </span>
                 </div>
                 <h3 className="text-base font-bold text-slate-900 mt-1.5">{p.name}</h3>
                 {p.barcode && (
@@ -364,7 +386,18 @@ export default function ProductsPage() {
                 </div>
               </div>
             </div>
-            <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap justify-end gap-2">
+              <button
+                onClick={() => handleToggle(p)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium ${
+                  p.is_active
+                    ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                }`}
+              >
+                <Power className="w-3.5 h-3.5" />
+                {p.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+              </button>
               <button
                 onClick={() => openEdit(p)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-medium hover:bg-slate-50"
