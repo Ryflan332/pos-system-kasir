@@ -158,35 +158,43 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   }
 
   Future<void> _deleteProduct(int id) async {
+    final prev = List<dynamic>.from(_products);
+    setState(() {
+      _products.removeWhere((p) => p['id'] == id);
+    });
     try {
-      final res = await ApiService.delete('/products/$id');
-      await _load();
+      await ApiService.delete('/products/$id');
       if (mounted) {
-        final msg = res['softDisabled'] == true
-            ? 'Produk pernah dipakai transaksi -> dinonaktifkan'
-            : 'Produk berhasil dihapus';
-        AppToast.info(context, msg);
+        AppToast.info(context, 'Produk berhasil dihapus');
       }
+      _load();
     } catch (e) {
       if (mounted) {
+        setState(() => _products = prev);
         AppToast.error(context, e.toString().replaceFirst('Exception: ', ''));
       }
     }
   }
 
   Future<void> _toggleProduct(int id, bool currentlyActive) async {
+    setState(() {
+      for (final p in _products) {
+        if (p['id'] == id) p['is_active'] = !currentlyActive;
+      }
+    });
     try {
       await ApiService.patch('/products/$id/toggle');
-      await _load();
       if (mounted) {
         AppToast.info(
           context,
           currentlyActive ? 'Produk dinonaktifkan' : 'Produk diaktifkan',
         );
       }
+      _load();
     } catch (e) {
       if (mounted) {
         AppToast.error(context, e.toString().replaceFirst('Exception: ', ''));
+        _load();
       }
     }
   }

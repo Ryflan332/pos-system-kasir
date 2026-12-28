@@ -25,7 +25,7 @@ router.get('/', requireRole('admin', 'kasir'), async (req: AuthRequest, res: Res
     const includeInactive = req.query.includeInactive === 'true' && req.user?.role === 'admin';
     const search = (req.query.q as string | undefined)?.trim();
 
-    const conditions: string[] = [];
+    const conditions: string[] = ['p.deleted_at IS NULL'];
     const params: unknown[] = [];
 
     if (!includeInactive) {
@@ -165,10 +165,18 @@ router.patch('/:id/toggle', requireRole('admin'), async (req: AuthRequest, res: 
 router.delete('/:id', requireRole('admin'), async (req: AuthRequest, res: Response) => {
   const id = Number(req.params.id);
   try {
-    const used = await query('SELECT 1 FROM transaction_details WHERE product_id = $1 LIMIT 1', [id]);
-    if (used.rows.length > 0) {
-      await query('UPDATE products SET is_active = FALSE, updated_at = NOW() WHERE id = $1', [id]);
-      res.json({ deleted: false, softDisabled: true, id });
+    const usedTx = await query('SELECT 1 FROM transaction_details WHERE product_id = $1 LIMIT 1', [id]);
+    const usedRef = await query('SELECT 1 FROM refund_items WHERE product_id = $1 LIMIT 1', [id]);
+    if (usedTx.rows.length > 0 || usedRef.rows.length > 0) {
+      const updated = await query(
+        'UPDATE products SET is_active = FALSE, deleted_at = NOW(), updated_at = NOW() WHERE id = $1 RETURNING id',
+        [id]
+      );
+      if (updated.rows.length === 0) {
+        res.status(404).json({ error: 'Produk tidak ditemukan' });
+        return;
+      }
+      res.json({ deleted: true, archived: true, id });
       return;
     }
 

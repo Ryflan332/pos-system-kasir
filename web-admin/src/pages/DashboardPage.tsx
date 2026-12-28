@@ -18,6 +18,14 @@ interface SeriesPoint {
   value: number;
 }
 
+interface LowStockItem {
+  id: number;
+  name: string;
+  sku: string | null;
+  stock: number;
+  min_stock: number;
+}
+
 interface AdminDashboardData {
   productCount: number;
   pendingOrders: number;
@@ -25,6 +33,7 @@ interface AdminDashboardData {
   dailySeries: SeriesPoint[];
   monthlySeries: SeriesPoint[];
   yearlySeries: SeriesPoint[];
+  lowStockProducts?: LowStockItem[];
 }
 
 export default function DashboardPage() {
@@ -45,8 +54,12 @@ export default function DashboardPage() {
 
   useEffect(() => {
     fetchDashboard();
-    const timer = setInterval(fetchDashboard, 10000);
-    return () => clearInterval(timer);
+    const timer = setInterval(fetchDashboard, 5000);
+    window.addEventListener('focus', fetchDashboard);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', fetchDashboard);
+    };
   }, [fetchDashboard]);
 
   if (loading) return <p className="text-slate-500 text-sm">Memuat dashboard...</p>;
@@ -192,6 +205,44 @@ export default function DashboardPage() {
           color="#059669"
         />
       </div>
+
+      {/* Low Stock Alert */}
+      {data.lowStockProducts && data.lowStockProducts.length > 0 && (
+        <div className="rounded-3xl border border-amber-200 bg-amber-50/50 p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-bold text-amber-900">
+                Peringatan Stok Menipis ({data.lowStockProducts.length})
+              </h2>
+              <p className="text-xs text-amber-700">Segera restock produk di bawah batas minimum</p>
+            </div>
+            <Link
+              to="/products"
+              className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
+            >
+              Kelola Stok →
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {data.lowStockProducts.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-2xl border border-amber-200 bg-white px-3.5 py-2.5 flex items-center justify-between text-sm"
+              >
+                <div className="min-w-0 pr-2">
+                  <div className="font-semibold text-slate-900 truncate">{item.name}</div>
+                  <div className="text-[11px] font-mono text-slate-500">
+                    {item.sku || `PRD-${item.id}`} • Min: {item.min_stock}
+                  </div>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-50 border border-rose-200 text-rose-700 shrink-0">
+                  Sisa {item.stock}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Quick Actions */}
       <div className="space-y-3">

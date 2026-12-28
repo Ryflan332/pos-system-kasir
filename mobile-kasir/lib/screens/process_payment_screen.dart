@@ -14,6 +14,8 @@ class ProcessPaymentScreen extends StatefulWidget {
   final String orderType;
   final String idempotencyKey;
   final String? notes;
+  final num discountAmount;
+  final num taxPercent;
   final int? existingTransactionId;
   final String? existingInvoiceNumber;
 
@@ -23,6 +25,8 @@ class ProcessPaymentScreen extends StatefulWidget {
     required this.orderType,
     required this.idempotencyKey,
     this.notes,
+    this.discountAmount = 0,
+    this.taxPercent = 0,
     this.existingTransactionId,
     this.existingInvoiceNumber,
   });
@@ -39,7 +43,12 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
   Map<String, dynamic>? _paidTx;
   late TextEditingController _cashCtrl;
 
-  num get _totalAmount => widget.items.fold(0, (s, i) => s + i.subtotal);
+  num get _subtotalAmount => widget.items.fold(0, (s, i) => s + i.subtotal);
+  num get _afterDiscount =>
+      (_subtotalAmount - widget.discountAmount).clamp(0, double.infinity);
+  num get _taxAmount =>
+      widget.taxPercent > 0 ? (_afterDiscount * (widget.taxPercent / 100)).round() : 0;
+  num get _totalAmount => _afterDiscount + _taxAmount;
 
   num get _cashReceived =>
       num.tryParse(_cashCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
@@ -99,6 +108,8 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
         await ApiService.put('/transactions/${widget.existingTransactionId}', {
           'order_type': widget.orderType,
           'notes': widget.notes,
+          'discount_amount': widget.discountAmount,
+          'tax_percent': widget.taxPercent,
           'items': _itemsPayload(),
         });
         res = await ApiService.post('/transactions/${widget.existingTransactionId}/pay-cash', {
@@ -111,6 +122,8 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
           'hold': false,
           'payment_method': 'cash',
           'cash_received': _cashReceived,
+          'discount_amount': widget.discountAmount,
+          'tax_percent': widget.taxPercent,
           'notes': widget.notes,
           'items': _itemsPayload(),
         });
@@ -139,6 +152,8 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
           'hold': false,
           'payment_method': 'cash',
           'cash_received': _cashReceived,
+          'discount_amount': widget.discountAmount,
+          'tax_percent': widget.taxPercent,
           'notes': widget.notes,
           'items': _itemsPayload(),
         };
@@ -147,6 +162,9 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
           'invoice_number': 'OFF-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
           'order_type': widget.orderType,
           'payment_method': 'cash',
+          'discount_amount': widget.discountAmount,
+          'tax_percent': widget.taxPercent,
+          'tax_amount': _taxAmount,
           'total_amount': _totalAmount,
           'cash_received': _cashReceived,
           'change_amount': _changeAmount,
@@ -195,6 +213,8 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
         await ApiService.put('/transactions/${widget.existingTransactionId}', {
           'order_type': widget.orderType,
           'notes': widget.notes,
+          'discount_amount': widget.discountAmount,
+          'tax_percent': widget.taxPercent,
           'items': _itemsPayload(),
         });
         res = await ApiService.post('/transactions/${widget.existingTransactionId}/pay-qris', {});
@@ -204,6 +224,8 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
           'order_type': widget.orderType,
           'hold': false,
           'payment_method': 'qris',
+          'discount_amount': widget.discountAmount,
+          'tax_percent': widget.taxPercent,
           'notes': widget.notes,
           'items': _itemsPayload(),
         });
@@ -227,6 +249,8 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
           'hold': false,
           'payment_method': 'cash',
           'cash_received': _cashReceived,
+          'discount_amount': widget.discountAmount,
+          'tax_percent': widget.taxPercent,
           'notes': widget.notes,
           'items': _itemsPayload(),
         };
@@ -235,6 +259,9 @@ class _ProcessPaymentScreenState extends State<ProcessPaymentScreen> {
           'invoice_number': 'OFF-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
           'order_type': widget.orderType,
           'payment_method': 'cash',
+          'discount_amount': widget.discountAmount,
+          'tax_percent': widget.taxPercent,
+          'tax_amount': _taxAmount,
           'total_amount': _totalAmount,
           'cash_received': _cashReceived,
           'change_amount': _changeAmount,

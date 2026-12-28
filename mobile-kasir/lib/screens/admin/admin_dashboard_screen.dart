@@ -394,6 +394,50 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               points: _toPoints(_data?['yearlySeries']),
               lineColor: AppColors.green,
             ),
+            if (((_data?['lowStockProducts'] as List?) ?? []).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              AppCard(
+                topAccentColor: AppColors.amber,
+                backgroundColor: AppColors.amberBg,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Peringatan Stok Menipis',
+                            style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink)),
+                        StatusPill.amber(
+                            '${((_data?['lowStockProducts'] as List?) ?? []).length} item'),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ...((_data?['lowStockProducts'] as List?) ?? []).map((p) => Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text('${p['name']} (Min ${p['min_stock']})',
+                                    style: const TextStyle(
+                                        fontSize: 13, fontWeight: FontWeight.w600)),
+                              ),
+                              StatusPill.red('Sisa ${p['stock']}', showDot: false),
+                            ],
+                          ),
+                        )),
+                    const Divider(height: 18, color: AppColors.amberBorder),
+                    InkWell(
+                      onTap: () => widget.onSwitchTab(2),
+                      child: const Text('Restock di Manage Products  →',
+                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
 
             // Quick Actions 2x2

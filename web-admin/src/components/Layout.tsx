@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu,
   Package,
+  Settings,
   Store,
   Users,
   X,
@@ -26,6 +27,7 @@ export default function Layout() {
     { to: '/users', label: 'Users', icon: Users, roles: ['admin'] },
     { to: '/reports', label: 'Reports', icon: BarChart3, roles: ['admin', 'kasir'] },
     { to: '/shifts', label: 'Status Shift', icon: Clock, roles: ['admin', 'kasir'] },
+    { to: '/settings', label: 'Pengaturan Toko', icon: Settings, roles: ['admin'] },
   ].filter((item) => !user || item.roles.includes(user.role));
 
   const sidebarContent = (

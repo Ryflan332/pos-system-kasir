@@ -4,6 +4,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
+import 'offline_service.dart';
 
 class BluetoothPrinterService {
   static const _keyMac = 'printer_mac';
@@ -84,16 +85,26 @@ class BluetoothPrinterService {
     }
 
     final width = paperSize == '80mm' ? 48 : 32;
+    final store = await OfflineService.getCachedStoreSettings();
+    final storeName = (store['store_name'] ?? 'POS KASIR UMKM').toString().trim();
+    final storeAddr = (store['store_address'] ?? '').toString().trim();
+    final storePhone = (store['store_phone'] ?? '').toString().trim();
+    final storeFooter =
+        (store['receipt_footer'] ?? 'Printer siap digunakan!').toString().trim();
+
     final bytes = _buildEscPosReceipt(
       paperWidth: width,
-      title: 'TEST PRINT POS KASIR',
-      subtitle: 'Kertas $paperSize ($width char)',
+      title: storeName.isEmpty ? 'TEST PRINT POS KASIR' : storeName.toUpperCase(),
+      subtitle: 'TEST PRINT ($paperSize)',
       lines: [
+        if (storeAddr.isNotEmpty) storeAddr,
+        if (storePhone.isNotEmpty) 'Telp: $storePhone',
+        if (storeAddr.isNotEmpty || storePhone.isNotEmpty) '-' * width,
         _row('Status', 'TERHUBUNG', width),
         _row('Mode', 'ESC/POS Bawaan', width),
       ],
-      total: 0,
-      footer: 'Printer siap digunakan!',
+      total: 15000,
+      footer: storeFooter.isEmpty ? 'Printer siap digunakan!' : storeFooter,
     );
 
     await PrintBluetoothThermal.writeBytes(bytes);
@@ -107,8 +118,17 @@ class BluetoothPrinterService {
     final paperSize = config['paper'] ?? '58mm';
     final width = paperSize == '80mm' ? 48 : 32;
     final items = (tx['items'] as List<dynamic>? ?? []);
+    final store = await OfflineService.getCachedStoreSettings();
+    final storeName = (store['store_name'] ?? 'POS KASIR UMKM').toString().trim();
+    final storeAddr = (store['store_address'] ?? '').toString().trim();
+    final storePhone = (store['store_phone'] ?? '').toString().trim();
+    final storeFooter =
+        (store['receipt_footer'] ?? 'Terima kasih atas kunjungan Anda!').toString().trim();
 
     final lines = <String>[
+      if (storeAddr.isNotEmpty) storeAddr,
+      if (storePhone.isNotEmpty) 'Telp: $storePhone',
+      if (storeAddr.isNotEmpty || storePhone.isNotEmpty) '-' * width,
       'No: ${tx['invoice_number'] ?? '-'}',
       'Tipe: ${tx['order_type'] == 'dine_in' ? 'Dine In' : 'Take Away'}',
       'Bayar: ${(tx['payment_method'] ?? '-').toString().toUpperCase()}',
@@ -125,6 +145,15 @@ class BluetoothPrinterService {
     }
 
     lines.add('-' * width);
+    final discount = num.tryParse((tx['discount_amount'] ?? 0).toString()) ?? 0;
+    final tax = num.tryParse((tx['tax_amount'] ?? 0).toString()) ?? 0;
+    final taxPct = num.tryParse((tx['tax_percent'] ?? 0).toString()) ?? 0;
+    if (discount > 0) {
+      lines.add(_row('Diskon', '-${_fmtNum(discount)}', width));
+    }
+    if (tax > 0) {
+      lines.add(_row('Pajak (${taxPct.toStringAsFixed(0)}%)', _fmtNum(tax), width));
+    }
     final total = num.tryParse((tx['total_amount'] ?? 0).toString()) ?? 0;
 
     if (tx['payment_method'] == 'cash') {
@@ -134,11 +163,11 @@ class BluetoothPrinterService {
 
     final bytes = _buildEscPosReceipt(
       paperWidth: width,
-      title: 'STRUK PEMBAYARAN',
-      subtitle: 'POS KASIR UMKM',
+      title: storeName.isEmpty ? 'STRUK PEMBAYARAN' : storeName.toUpperCase(),
+      subtitle: 'STRUK PEMBAYARAN',
       lines: lines,
       total: total,
-      footer: 'Terima kasih atas kunjungan Anda!',
+      footer: storeFooter.isEmpty ? 'Terima kasih atas kunjungan Anda!' : storeFooter,
     );
 
     await PrintBluetoothThermal.writeBytes(bytes);

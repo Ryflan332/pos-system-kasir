@@ -125,11 +125,14 @@ export default function ProductsPage() {
   };
 
   const handleDelete = async (id: number) => {
+    const previous = products;
+    setProducts((prev) => prev.filter((item) => item.id !== id));
     try {
       await api.delete(`/products/${id}`);
       toast.info('Produk berhasil dihapus');
       await loadData();
     } catch (err: unknown) {
+      setProducts(previous);
       const msg =
         (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
         'Gagal menghapus produk.';
@@ -138,11 +141,16 @@ export default function ProductsPage() {
   };
 
   const handleToggle = async (p: Product) => {
+    const previous = products;
+    setProducts((prev) =>
+      prev.map((item) => (item.id === p.id ? { ...item, is_active: !p.is_active } : item))
+    );
     try {
       await api.patch(`/products/${p.id}/toggle`);
       toast.info(p.is_active ? 'Produk dinonaktifkan' : 'Produk diaktifkan');
       await loadData();
     } catch (err: unknown) {
+      setProducts(previous);
       const msg =
         (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
         'Gagal mengubah status produk.';

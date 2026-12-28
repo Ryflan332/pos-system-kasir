@@ -49,7 +49,15 @@ class _POSScreenState extends State<POSScreen> {
   final List<CartItem> _cart = [];
   String _orderType = 'take_away';
   final _noteCtrl = TextEditingController();
+  final _discountCtrl = TextEditingController();
   final _catScrollCtrl = ScrollController();
+
+  num _discountAmount = 0;
+  num _taxPercent = 0;
+  num _defaultTaxPercent = 10;
+  bool _taxEnabled = false;
+  int _pendingSyncCount = 0;
+  bool _syncing = false;
 
   // Inline custom price editor state
   int? _editingPriceProductId;
@@ -85,9 +93,32 @@ class _POSScreenState extends State<POSScreen> {
   @override
   void dispose() {
     _noteCtrl.dispose();
+    _discountCtrl.dispose();
     _customPriceCtrl.dispose();
     _catScrollCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshPendingCount() async {
+    final c = await OfflineService.getQueueCount();
+    if (mounted) setState(() => _pendingSyncCount = c);
+  }
+
+  Future<void> _manualSync() async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    try {
+      final synced = await OfflineService.syncQueue();
+      await _refreshPendingCount();
+      if (!mounted) return;
+      if (synced > 0) {
+        AppToast.success(context, '$synced transaksi offline berhasil disinkronkan!');
+      } else {
+        AppToast.info(context, 'Belum ada koneksi atau antrean kosong');
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
   }
 
   Future<void> _loadData() async {
@@ -101,18 +132,32 @@ class _POSScreenState extends State<POSScreen> {
         ApiService.get('/products'),
         ApiService.get('/shifts/active').catchError((_) => {'shift': null}),
         ApiService.get('/categories').catchError((_) => {'categories': []}),
+        ApiService.get('/settings').catchError((_) => {'settings': {}}),
       ]);
       final products = results[0]['products'] as List<dynamic>;
       final shiftOpen = results[1]['shift'] != null;
       final apiCats = (results[2]['categories'] as List?) ?? [];
+      final settings = (results[3]['settings'] as Map<String, dynamic>?) ?? {};
+      final defTax = num.tryParse(settings['default_tax_percent']?.toString() ?? '0') ?? 0;
+
       await OfflineService.cacheProducts(products);
       await OfflineService.cacheCategories(apiCats);
+      await OfflineService.cacheStoreSettings(settings);
       await OfflineService.cacheShiftStatus(shiftOpen);
+      final qCount = await OfflineService.getQueueCount();
       if (!mounted) return;
       setState(() {
         _products = products;
         _apiCategories = apiCats;
         _shiftActive = shiftOpen;
+        _pendingSyncCount = qCount;
+        if (defTax > 0) {
+          _defaultTaxPercent = defTax;
+          if (!_taxEnabled && _taxPercent == 0) {
+            _taxEnabled = true;
+            _taxPercent = defTax;
+          }
+        }
         _loading = false;
       });
     } catch (e) {
@@ -214,7 +259,14 @@ class _POSScreenState extends State<POSScreen> {
     });
   }
 
-  num get _totalAmount => _cart.fold(0, (sum, item) => sum + item.subtotal);
+  num get _subtotalAmount => _cart.fold(0, (sum, item) => sum + item.subtotal);
+  num get _effectiveDiscount =>
+      _discountAmount > _subtotalAmount ? _subtotalAmount : _discountAmount;
+  num get _afterDiscount =>
+      (_subtotalAmount - _effectiveDiscount).clamp(0, double.infinity);
+  num get _taxAmount =>
+      _taxEnabled ? (_afterDiscount * (_taxPercent / 100)).round() : 0;
+  num get _totalAmount => _afterDiscount + _taxAmount;
 
   Future<void> _holdOrder() async {
     if (_cart.isEmpty || _submitting) return;
@@ -224,6 +276,8 @@ class _POSScreenState extends State<POSScreen> {
         'idempotency_key': _idempotencyKey,
         'order_type': _orderType,
         'hold': true,
+        'discount_amount': _effectiveDiscount,
+        'tax_percent': _taxEnabled ? _taxPercent : 0,
         'notes': _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
         'items': _cart
             .map((c) => {
@@ -241,6 +295,8 @@ class _POSScreenState extends State<POSScreen> {
       setState(() {
         _cart.clear();
         _noteCtrl.clear();
+        _discountCtrl.clear();
+        _discountAmount = 0;
         _editingPriceProductId = null;
         _idempotencyKey = _uuid.v4();
       });
@@ -254,6 +310,8 @@ class _POSScreenState extends State<POSScreen> {
           'idempotency_key': _idempotencyKey,
           'order_type': _orderType,
           'hold': true,
+          'discount_amount': _effectiveDiscount,
+          'tax_percent': _taxEnabled ? _taxPercent : 0,
           'notes': _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
           'items': _cart
               .map((c) => {
@@ -263,6 +321,7 @@ class _POSScreenState extends State<POSScreen> {
                   })
               .toList(),
         });
+        await _refreshPendingCount();
         if (!mounted) return;
         setState(() {
           _cart.clear();
@@ -281,24 +340,29 @@ class _POSScreenState extends State<POSScreen> {
 
   Future<void> _goToCheckout() async {
     if (_cart.isEmpty || _submitting) return;
-    final result = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ProcessPaymentScreen(
-          items: List<CartItem>.from(_cart),
-          orderType: _orderType,
-          idempotencyKey: _idempotencyKey,
-          notes: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
-          existingTransactionId: widget.initialHoldOrder?['id'],
-          existingInvoiceNumber: widget.initialHoldOrder?['invoice_number'],
+      final result = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ProcessPaymentScreen(
+            items: List<CartItem>.from(_cart),
+            orderType: _orderType,
+            idempotencyKey: _idempotencyKey,
+            notes: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+            discountAmount: _effectiveDiscount,
+            taxPercent: _taxEnabled ? _taxPercent : 0,
+            existingTransactionId: widget.initialHoldOrder?['id'],
+            existingInvoiceNumber: widget.initialHoldOrder?['invoice_number'],
+          ),
         ),
-      ),
-    );
+      );
+      await _refreshPendingCount();
     if (!mounted) return;
     if (result == 'paid' || result == 'new') {
       setState(() {
         _cart.clear();
         _noteCtrl.clear();
+        _discountCtrl.clear();
+        _discountAmount = 0;
         _editingPriceProductId = null;
         _idempotencyKey = _uuid.v4();
       });
@@ -384,6 +448,38 @@ class _POSScreenState extends State<POSScreen> {
           'Live search server-side • ringan untuk produk banyak',
           style: TextStyle(fontSize: 12.5, color: AppColors.muted),
         ),
+        if (_pendingSyncCount > 0) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: AppColors.amberBg,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.amberBorder),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.cloud_off_rounded, size: 18, color: AppColors.amber),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '$_pendingSyncCount transaksi offline menunggu sync',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ),
+                SmallPillButton(
+                  label: _syncing ? 'Sync...' : 'Sync Sekarang',
+                  icon: Icons.sync,
+                  onTap: _manualSync,
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
 
         // Search Bar
@@ -868,6 +964,87 @@ class _POSScreenState extends State<POSScreen> {
                   const Divider(height: 16, color: AppColors.borderLight),
                 ],
 
+              // Diskon & Pajak Opsional
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _discountCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [IdrInputFormatter()],
+                      onChanged: (v) {
+                        final val = num.tryParse(v.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+                        setState(() => _discountAmount = val);
+                      },
+                      decoration: const InputDecoration(
+                        labelText: 'Diskon',
+                        prefixText: 'Rp ',
+                        hintText: '0',
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  InkWell(
+                    onTap: () {
+                      setState(() {
+                        _taxEnabled = !_taxEnabled;
+                        _taxPercent = _taxEnabled ? _defaultTaxPercent : 0;
+                      });
+                    },
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: _taxEnabled ? AppColors.greenBg : Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _taxEnabled ? AppColors.greenBorder : AppColors.border,
+                        ),
+                      ),
+                      child: Text(
+                        _taxEnabled ? 'Pajak ${_taxPercent.toStringAsFixed(0)}%' : 'Pajak 0%',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: _taxEnabled ? AppColors.greenDark : AppColors.muted,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (_effectiveDiscount > 0 || _taxAmount > 0) ...[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Subtotal', style: TextStyle(fontSize: 12.5, color: AppColors.muted)),
+                    Text(formatRupiah(_subtotalAmount),
+                        style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
+                  ],
+                ),
+                if (_effectiveDiscount > 0)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Diskon', style: TextStyle(fontSize: 12.5, color: AppColors.redDark)),
+                      Text('-${formatRupiah(_effectiveDiscount)}',
+                          style: const TextStyle(fontSize: 12.5, color: AppColors.redDark)),
+                    ],
+                  ),
+                if (_taxAmount > 0)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Pajak (${_taxPercent.toStringAsFixed(0)}%)',
+                          style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
+                      Text(formatRupiah(_taxAmount),
+                          style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
+                    ],
+                  ),
+                const SizedBox(height: 6),
+              ],
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [

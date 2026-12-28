@@ -22,12 +22,16 @@ const createTxSchema = z.object({
   payment_method: z.enum(['cash', 'qris']).optional(),
   cash_received: z.number().min(0).optional(),
   notes: z.string().optional().nullable(),
+  discount_amount: z.number().min(0).optional().default(0),
+  tax_percent: z.number().min(0).max(100).optional().default(0),
 });
 
 const updateTxSchema = z.object({
   order_type: z.enum(['dine_in', 'take_away']).optional(),
   items: z.array(cartItemSchema).min(1),
   notes: z.string().optional().nullable(),
+  discount_amount: z.number().min(0).optional().default(0),
+  tax_percent: z.number().min(0).max(100).optional().default(0),
 });
 
 const refundTxSchema = z.object({
@@ -228,6 +232,12 @@ router.post('/', requireRole('admin', 'kasir'), async (req: AuthRequest, res: Re
         };
       });
 
+      const discountAmount = Math.min(totalAmount, data.discount_amount ?? 0);
+      const afterDiscount = Math.max(0, totalAmount - discountAmount);
+      const taxPercent = data.tax_percent ?? 0;
+      const taxAmount = Math.round(afterDiscount * (taxPercent / 100));
+      totalAmount = afterDiscount + taxAmount;
+
       let status: 'pending' | 'completed' = 'pending';
       let paymentStatus: 'pending' | 'paid' = 'pending';
       let cashReceived: number | null = null;
@@ -253,9 +263,9 @@ router.post('/', requireRole('admin', 'kasir'), async (req: AuthRequest, res: Re
       const txInsert = await client.query<{ id: number }>(
         `INSERT INTO transactions (
           shift_id, user_id, invoice_number, idempotency_key, order_type,
-          status, total_amount, cash_received, change_amount,
-          payment_method, payment_status, paid_at, notes
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          status, total_amount, discount_amount, tax_percent, tax_amount,
+          cash_received, change_amount, payment_method, payment_status, paid_at, notes
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
         RETURNING id`,
         [
           activeShiftId,
@@ -265,6 +275,9 @@ router.post('/', requireRole('admin', 'kasir'), async (req: AuthRequest, res: Re
           data.order_type,
           status,
           totalAmount,
+          discountAmount,
+          taxPercent,
+          taxAmount,
           cashReceived,
           changeAmount,
           paymentMethod,
@@ -379,14 +392,31 @@ router.put('/:id', requireRole('admin', 'kasir'), async (req: AuthRequest, res: 
         );
       }
 
+      const discountAmount = Math.min(totalAmount, parsed.data.discount_amount ?? 0);
+      const afterDiscount = Math.max(0, totalAmount - discountAmount);
+      const taxPercent = parsed.data.tax_percent ?? 0;
+      const taxAmount = Math.round(afterDiscount * (taxPercent / 100));
+      totalAmount = afterDiscount + taxAmount;
+
       await client.query(
         `UPDATE transactions
          SET total_amount = $1,
-             order_type = COALESCE($2, order_type),
-             notes = COALESCE($3, notes),
+             discount_amount = $2,
+             tax_percent = $3,
+             tax_amount = $4,
+             order_type = COALESCE($5, order_type),
+             notes = COALESCE($6, notes),
              updated_at = NOW()
-         WHERE id = $4`,
-        [totalAmount, parsed.data.order_type ?? null, parsed.data.notes ?? null, txId]
+         WHERE id = $7`,
+        [
+          totalAmount,
+          discountAmount,
+          taxPercent,
+          taxAmount,
+          parsed.data.order_type ?? null,
+          parsed.data.notes ?? null,
+          txId,
+        ]
       );
     });
 

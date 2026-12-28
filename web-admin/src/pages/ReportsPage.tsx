@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Download, Printer, RefreshCw } from 'lucide-react';
 import { api, formatRupiah } from '../lib/api';
 import LineChartCard from '../components/LineChartCard';
 
@@ -43,13 +43,61 @@ export default function ReportsPage() {
     loadAll();
   }, [monthsCount]);
 
+  const exportCsv = () => {
+    if (!summary) return;
+    const rows = [
+      ['Laporan Admin POS Kasir', `Tanggal: ${summary.date}`, `Bulan: ${summary.month}`],
+      [],
+      ['Bagian', 'Metrik', 'Nilai'],
+      ['Ringkasan Umum', 'Jumlah Produk', summary.productCount],
+      ['Ringkasan Umum', 'Transaksi Pending', summary.pendingOrders],
+      ['Pendapatan Harian', 'Pendapatan Kotor', summary.daily.grossRevenue],
+      ['Pendapatan Harian', 'HPP (COGS)', summary.daily.cogs],
+      ['Pendapatan Harian', 'Pengeluaran', summary.daily.expenses],
+      ['Pendapatan Harian', 'Pendapatan Bersih', summary.daily.netRevenue],
+      ['Pendapatan Bulanan', 'Pendapatan Kotor', summary.monthly.grossRevenue],
+      ['Pendapatan Bulanan', 'Refund', summary.monthly.refunds],
+      ['Pendapatan Bulanan', 'Net Sales', summary.monthly.netSales],
+      ['Pendapatan Bulanan', 'Pendapatan Bersih', summary.monthly.netRevenue],
+    ];
+    const csvContent = '\uFEFF' + rows.map((r) => r.join(',')).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `laporan-admin-${summary.date}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-5">
-      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
-          Laporan Admin
-        </h1>
-        <p className="text-xs font-mono text-slate-500 mt-1">Laporan -&gt; Query -&gt; Database</p>
+      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
+            Laporan Admin
+          </h1>
+          <p className="text-xs font-mono text-slate-500 mt-1">Laporan -&gt; Query -&gt; Database</p>
+        </div>
+        <div className="flex flex-wrap gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={!summary}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-sm font-medium disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" />
+            Export Excel (CSV)
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium"
+          >
+            <Printer className="w-4 h-4" />
+            Cetak / PDF
+          </button>
+        </div>
       </div>
 
       {/* Filter Card (Laporan Admin.png) */}

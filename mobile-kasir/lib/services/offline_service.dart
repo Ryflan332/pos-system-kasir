@@ -6,6 +6,7 @@ import 'api_service.dart';
 class OfflineService {
   static const _keyCachedProducts = 'offline_cached_products';
   static const _keyCachedCategories = 'offline_cached_categories';
+  static const _keyCachedSettings = 'offline_cached_settings';
   static const _keyCachedShift = 'offline_cached_shift';
   static const _keyPendingQueue = 'offline_tx_queue';
   static const _keyLocalHolds = 'offline_local_holds';
@@ -50,6 +51,25 @@ class OfflineService {
     final raw = prefs.getString(_keyCachedCategories);
     if (raw == null) return [];
     return jsonDecode(raw) as List<dynamic>;
+  }
+
+  static Future<void> cacheStoreSettings(Map<String, dynamic> settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyCachedSettings, jsonEncode(settings));
+  }
+
+  static Future<Map<String, dynamic>> getCachedStoreSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyCachedSettings);
+    if (raw == null) return {};
+    return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  static Future<int> getQueueCount() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyPendingQueue);
+    if (raw == null) return 0;
+    return (jsonDecode(raw) as List<dynamic>).length;
   }
 
   static Future<void> cacheShiftStatus(bool isOpen) async {

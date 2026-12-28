@@ -358,7 +358,7 @@ router.get('/my-shift', requireRole('petugas', 'kasir', 'admin'), async (req: Au
 // Admin Dashboard KPIs + 30-day, 12-month, 5-year revenue charts
 router.get('/admin-dashboard', requireRole('admin'), async (_req: AuthRequest, res: Response) => {
   try {
-    const [prodRes, pendingRes, todayRes, dailyRes, monthlyRes, yearlyRes] = await Promise.all([
+    const [prodRes, pendingRes, todayRes, dailyRes, monthlyRes, yearlyRes, lowStockRes] = await Promise.all([
       query<{ count: string }>('SELECT COUNT(*) FROM products WHERE is_active = TRUE'),
       query<{ count: string }>(`SELECT COUNT(*) FROM transactions WHERE status = 'pending'`),
       query<{ total: string }>(
@@ -390,7 +390,7 @@ router.get('/admin-dashboard', requireRole('admin'), async (_req: AuthRequest, r
          ORDER BY m::date ASC`
       ),
       query<{ year: string; total: string }>(
-        `SELECT EXTRACT(YEAR FROM y)::int::text AS year,
+        `SELECT TO_CHAR(y::date, 'YYYY') AS year,
                 COALESCE(SUM(t.total_amount - COALESCE(t.refunded_amount, 0)), 0) AS total
          FROM generate_series(DATE_TRUNC('year', CURRENT_DATE) - INTERVAL '4 years', DATE_TRUNC('year', CURRENT_DATE), INTERVAL '1 year') y
          LEFT JOIN transactions t
@@ -399,6 +399,13 @@ router.get('/admin-dashboard', requireRole('admin'), async (_req: AuthRequest, r
           AND t.payment_status = 'paid'
          GROUP BY y::date
          ORDER BY y::date ASC`
+      ),
+      query(
+        `SELECT id, name, sku, stock, min_stock
+         FROM products
+         WHERE is_active = TRUE AND deleted_at IS NULL AND stock IS NOT NULL AND stock <= min_stock
+         ORDER BY stock ASC, id ASC
+         LIMIT 10`
       ),
     ]);
 
@@ -409,6 +416,7 @@ router.get('/admin-dashboard', requireRole('admin'), async (_req: AuthRequest, r
       dailySeries: dailyRes.rows.map((r) => ({ label: r.day, value: Number(r.total) })),
       monthlySeries: monthlyRes.rows.map((r) => ({ label: r.month, value: Number(r.total) })),
       yearlySeries: yearlyRes.rows.map((r) => ({ label: r.year, value: Number(r.total) })),
+      lowStockProducts: lowStockRes.rows,
     });
   } catch (err) {
     console.error('Admin dashboard error:', err);
